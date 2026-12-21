@@ -27,7 +27,7 @@ internal sealed class TrayApp : ApplicationContext
     private bool _hiddenHintShown;
     private bool _exiting;
 
-    public TrayApp(bool startHidden)
+    public TrayApp(bool startHidden, bool forceShow = false)
     {
         Current = this;
         var firstRun = !File.Exists(AppPaths.ConfigFile);
@@ -75,13 +75,13 @@ internal sealed class TrayApp : ApplicationContext
         if (!_hotkey.Registered) Logger.Write("The hotkey Ctrl+Alt+Shift+B is taken by another app, so it's off.");
 
         // A second copy of PureFrame asks this one to show itself.
-        _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ShowEventName);
+        _showSignal = SingleInstance.CreateShowEvent();
         _showWait = ThreadPool.RegisterWaitForSingleObject(_showSignal, (_, _) => OnUi(() => _form.ShowDashboard()), null, -1, false);
 
         SystemEvents.SessionEnding += OnSessionEnding;
         _engine.Start();
 
-        if (!startHidden && (!_cfg.StartMinimized || firstRun)) _form.ShowDashboard();
+        if (forceShow || (!startHidden && (!_cfg.StartMinimized || firstRun))) _form.ShowDashboard();
         else if (firstRun) _tray.ShowBalloonTip(5000, "PureFrame is running", "It's in the tray, watching for games.", ToolTipIcon.None);
     }
 
@@ -139,12 +139,21 @@ internal sealed class TrayApp : ApplicationContext
     {
         try
         {
-            Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--wait") { UseShellExecute = true, Verb = "runas" });
+            // --wait: wait for this copy to close first. --show: open the window, so you can see it worked.
+            Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--wait --show") { UseShellExecute = true, Verb = "runas" });
+            Logger.Write("Restarting as admin...");
             Exit();
         }
         catch (Win32Exception)
         {
             // You said no to the admin prompt. Keep running as is.
+            Logger.Write("Restart as admin was cancelled.");
+        }
+        catch (Exception ex)
+        {
+            Logger.Write($"Couldn't restart as admin: {ex.Message}");
+            MessageBox.Show("PureFrame couldn't restart as admin. Right-click PureFrame.exe and choose Run as administrator instead.",
+                "PureFrame", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 

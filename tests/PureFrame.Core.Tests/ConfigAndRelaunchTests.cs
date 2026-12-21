@@ -138,4 +138,27 @@ public class ConfigAndRelaunchTests
         Assert.False(RelaunchRules.ShouldRelaunch(bg));
         Assert.True(RelaunchRules.ShouldRelaunch(fg));
     }
+
+    [Fact]
+    public void New_tweaks_are_on_by_default_and_survive_a_save()
+    {
+        var cfg = AppConfig.FromJson(new AppConfig().ToJson());
+        Assert.True(cfg.PauseGameRecording);
+        Assert.True(cfg.MuteNotifications);
+        Assert.True(cfg.TrimKeptToolsMemory);
+        Assert.True(cfg.StopWindowsServices);
+    }
+
+    [Fact]
+    public void Registry_changes_are_saved_with_the_session_so_a_crash_can_undo_them()
+    {
+        var s = new BoostSession();
+        s.RegistryChanges.Add(new RegistryChange { Path = @"Software\X", Name = "A", Original = 1 });
+        s.RegistryChanges.Add(new RegistryChange { Path = @"Software\X", Name = "B", Original = null });
+        var back = BoostSession.FromJson(s.ToJson())!;
+
+        Assert.Equal(2, back.RegistryChanges.Count);
+        Assert.Equal(1, back.RegistryChanges[0].Original);
+        Assert.Null(back.RegistryChanges[1].Original);
+    }
 }

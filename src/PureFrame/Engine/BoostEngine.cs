@@ -506,6 +506,9 @@ internal sealed class BoostEngine : IDisposable
             if (ProcessControl.SetEfficiencyMode(e.Process.Pid, e.Process.StartTime, true))
                 s.Efficiency.Add(new ProcessRef { Pid = e.Process.Pid, StartTime = e.Process.StartTime, Name = e.Process.Name });
         }
+        if (_cfg.TrimKeptToolsMemory)
+            foreach (var e in plan.Entries.Where(e => e.Efficiency))
+                ProcessControl.TrimWorkingSet(e.Process.Pid, e.Process.StartTime);
         if (s.Efficiency.Count > 0)
             Logger.Write($"Efficiency mode on for {s.Efficiency.Select(x => x.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()} kept tool(s) (launchers, control centers)");
     }
@@ -520,6 +523,18 @@ internal sealed class BoostEngine : IDisposable
             if (s.OriginalTransparency is not null || s.OriginalAnimations is not null)
                 Logger.Write("Transparency and window animations off for the game");
         }
+        if (_cfg.PauseGameRecording)
+        {
+            s.RegistryChanges.AddRange(RegistryTweaks.PauseGameRecording());
+            if (s.RegistryChanges.Count > 0) Logger.Write("Game Bar background recording paused (takes effect for games started from now on)");
+        }
+        if (_cfg.MuteNotifications)
+        {
+            var n = RegistryTweaks.MuteNotifications().ToList();
+            s.RegistryChanges.AddRange(n);
+            if (n.Count > 0) Logger.Write("Windows pop-up notifications hidden for the game");
+        }
+        if (s.RegistryChanges.Count > 0) Save();
         if (_cfg.StopWindowsServices)
         {
             if (ProcessControl.IsElevated)
@@ -681,6 +696,8 @@ internal sealed class BoostEngine : IDisposable
 
         foreach (var e in s.Efficiency)
             ProcessControl.SetEfficiencyMode(e.Pid, e.StartTime, false);
+
+        foreach (var rc in Enumerable.Reverse(s.RegistryChanges)) RegistryTweaks.Restore(rc);
 
         if (s.OriginalTransparency is { } transparency) VisualEffects.RestoreTransparency(transparency);
         if (s.OriginalAnimations == true) VisualEffects.RestoreAnimations();

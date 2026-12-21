@@ -38,6 +38,14 @@ internal static class WindowsServices
         ("MicrosoftEdgeElevationService", "Edge helper"),
         ("gupdate", "Google updater"),
         ("gupdatem", "Google updater"),
+        ("PrintNotify", "Printer notifications"),
+        ("CDPSvc", "Connected Devices Platform (nearby sharing)"),
+        ("DusmSvc", "Data usage tracking"),
+        ("lfsvc", "Location service"),
+        ("WalletService", "Wallet"),
+        ("WpcMonSvc", "Parental controls"),
+        ("diagnosticshub.standardcollector.service", "Diagnostics collector"),
+        ("SharedRealitySvc", "Spatial data (mixed reality)"),
         ("ClickToRunSvc", "Office updates"),
         ("AdobeARMservice", "Adobe updater"),
         ("AGMService", "Adobe licensing check"),
@@ -138,6 +146,56 @@ internal static class WindowsServices
         }
         var slash = path.LastIndexOfAny(new[] { '\\', '/' });
         return slash >= 0 ? path[(slash + 1)..] : path;
+    }
+}
+
+/// <summary>
+/// Small per-user Windows settings that cost RAM, VRAM or attention during a game. Each change remembers the
+/// old value (saved with the session, so even a crash is undone on the next start) and is put back after.
+/// </summary>
+internal static class RegistryTweaks
+{
+    private const string GameDvr = @"Software\Microsoft\Windows\CurrentVersion\GameDVR";
+
+    /// <summary>Sets a DWORD under HKEY_CURRENT_USER. Returns what to undo, or null if nothing changed.</summary>
+    public static PureFrame.Core.RegistryChange? SetDword(string subKey, string name, int value)
+    {
+        try
+        {
+            using var k = Registry.CurrentUser.CreateSubKey(subKey, writable: true);
+            var existing = k.GetValue(name);
+            if (existing is not null and not int) return null; // some other kind of value: leave it alone
+            int? old = existing as int?;
+            if (old == value) return null;
+            k.SetValue(name, value, RegistryValueKind.DWord);
+            return new PureFrame.Core.RegistryChange { Path = subKey, Name = name, Original = old };
+        }
+        catch { return null; }
+    }
+
+    public static void Restore(PureFrame.Core.RegistryChange c)
+    {
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(c.Path, writable: true);
+            if (k is null) return;
+            if (c.Original is { } v) k.SetValue(c.Name, v, RegistryValueKind.DWord);
+            else k.DeleteValue(c.Name, throwOnMissingValue: false);
+        }
+        catch { }
+    }
+
+    /// <summary>Game Bar's "record in the background" keeps a rolling video buffer encoded on the GPU.</summary>
+    public static IEnumerable<PureFrame.Core.RegistryChange> PauseGameRecording()
+    {
+        foreach (var (key, name) in new[] { (GameDvr, "AppCaptureEnabled"), (GameDvr, "HistoricalCaptureEnabled"), (@"System\GameConfigStore", "GameDVR_Enabled") })
+            if (SetDword(key, name, 0) is { } c) yield return c;
+    }
+
+    /// <summary>Hides pop-up notifications (nothing is lost; they just don't appear).</summary>
+    public static IEnumerable<PureFrame.Core.RegistryChange> MuteNotifications()
+    {
+        if (SetDword(@"Software\Microsoft\Windows\CurrentVersion\PushNotifications", "ToastEnabled", 0) is { } c) yield return c;
     }
 }
 

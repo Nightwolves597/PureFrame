@@ -15,6 +15,14 @@ public sealed class PriorityChange : ProcessRef
     public int OriginalPriorityClass { get; set; }
 }
 
+/// <summary>A registry value (under HKEY_CURRENT_USER) PureFrame changed for the game. Original null: it didn't exist.</summary>
+public sealed class RegistryChange
+{
+    public string Path { get; set; } = "";
+    public string Name { get; set; } = "";
+    public int? Original { get; set; }
+}
+
 /// <summary>An app PureFrame closed, with what it needs to reopen it.</summary>
 public sealed class ClosedApp
 {
@@ -54,6 +62,8 @@ public sealed class BoostSession
     public bool? OriginalAnimations { get; set; }
     /// <summary>Processes put into efficiency mode (taken out again afterwards).</summary>
     public List<ProcessRef> Efficiency { get; set; } = new();
+    /// <summary>Registry values changed for the game (put back afterwards).</summary>
+    public List<RegistryChange> RegistryChanges { get; set; } = new();
     /// <summary>RAM used by the apps that were closed or paused (moved out of RAM), measured just before.</summary>
     public long RamFreed { get; set; }
     /// <summary>Dedicated VRAM used by the apps that were closed, measured just before.</summary>

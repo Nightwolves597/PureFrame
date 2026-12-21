@@ -6,8 +6,6 @@ namespace PureFrame;
 
 internal static class Program
 {
-    public const string ShowEventName = @"Local\PureFrame.Show";
-    private const string MutexName = @"Local\PureFrame.SingleInstance";
 
     public static string Version =>
         Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
@@ -21,27 +19,33 @@ internal static class Program
         Application.ThreadException += (_, e) => Logger.Write($"UI error: {e.Exception}");
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Logger.Write($"Fatal error: {e.ExceptionObject}");
 
+        var waiting = args.Contains("--wait");
         Mutex? mutex = null;
         var owned = false;
         try
         {
-            mutex = new Mutex(initiallyOwned: false, MutexName);
-            owned = TryTake(mutex, args.Contains("--wait") ? TimeSpan.FromSeconds(20) : TimeSpan.Zero);
+            mutex = SingleInstance.CreateMutex();
+            // After "Restart as admin" the old copy needs a moment to close; wait for it.
+            owned = TryTake(mutex, waiting ? TimeSpan.FromSeconds(60) : TimeSpan.Zero);
         }
         catch (UnauthorizedAccessException)
         {
-            // A copy running as admin owns it and a normal copy can't open it: that copy is already running.
+            // Another copy owns it and this one can't open it (an older version running as admin).
         }
 
         if (!owned)
         {
-            // Already running: bring that copy's window up instead.
-            try
-            {
-                using var show = EventWaitHandle.OpenExisting(ShowEventName);
-                show.Set();
-            }
-            catch { /* the other copy is just starting, exiting, or runs as admin */ }
+            // Already running: bring that copy's window up instead, and say so if that doesn't work.
+            var reached = SingleInstance.SignalShow();
+            Logger.Write(waiting
+                ? "The previous copy didn't close in time, so the restart was cancelled."
+                : $"PureFrame is already running ({(reached ? "asked it to show its window" : "couldn't reach it")}).");
+            if (waiting || !reached)
+                MessageBox.Show(
+                    waiting
+                        ? "The old PureFrame didn't close in time. Close it from the tray icon (right-click, Exit), then open PureFrame again."
+                        : "PureFrame is already running, probably as admin. Look for its icon in the tray (click the ^ arrow next to the clock), right-click it and choose Exit, then open PureFrame again.",
+                    "PureFrame", MessageBoxButtons.OK, MessageBoxIcon.Information);
             mutex?.Dispose();
             return 0;
         }
@@ -49,7 +53,7 @@ internal static class Program
         try
         {
             Logger.Write($"PureFrame {Version} started{(ProcessControl.IsElevated ? " as admin" : "")}.");
-            Application.Run(new TrayApp(startHidden: args.Contains("--tray")));
+            Application.Run(new TrayApp(startHidden: args.Contains("--tray"), forceShow: args.Contains("--show")));
             return 0;
         }
         finally

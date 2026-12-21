@@ -64,6 +64,12 @@ public sealed class AppConfig
     public bool StopWindowsServices { get; set; } = true;
     /// <summary>Turn off transparency and window animations during games. Put back after.</summary>
     public bool TurnOffVisualEffects { get; set; } = true;
+    /// <summary>Pause Game Bar's background recording (it keeps a rolling video buffer on the GPU). Applies to games started after.</summary>
+    public bool PauseGameRecording { get; set; } = true;
+    /// <summary>Hide Windows pop-up notifications during a game.</summary>
+    public bool MuteNotifications { get; set; } = true;
+    /// <summary>Move the memory of kept launchers and control centers out of RAM when a game starts (Windows brings it back if needed).</summary>
+    public bool TrimKeptToolsMemory { get; set; } = true;
     /// <summary>Run kept background tools (launchers, hardware utilities) in Windows' efficiency mode during games.</summary>
     public bool EfficiencyModeForKeptTools { get; set; } = true;
 

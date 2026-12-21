@@ -18,7 +18,7 @@ internal sealed class SettingsForm : Form
     private NumericUpDown _closeTimeout = null!;
     // tweaks
     private ComboBox _priority = null!, _power = null!;
-    private CheckBox _lowerLaunchers = null!, _closeWork = null!, _closeExtras = null!, _services = null!, _visual = null!, _eco = null!;
+    private CheckBox _lowerLaunchers = null!, _closeWork = null!, _closeExtras = null!, _services = null!, _visual = null!, _eco = null!, _record = null!, _mute = null!, _trimKept = null!;
     // app
     private CheckBox _startup = null!, _startMin = null!, _notify = null!, _showWindows = null!;
     // lists
@@ -179,6 +179,12 @@ internal sealed class SettingsForm : Form
             + (ProcessControl.IsElevated ? "" : " PureFrame isn't running as admin right now, so this is skipped.")));
         right.Controls.Add(_visual = Check("Turn off transparency and animations",
             "Less work for the desktop compositor (dwm.exe) on your GPU. Put back after the game."));
+        right.Controls.Add(_record = Check("Pause Game Bar background recording",
+            "It keeps a rolling video buffer on your GPU. Takes effect for games started after the boost. Put back after."));
+        right.Controls.Add(_mute = Check("Hide Windows pop-up notifications during the game",
+            "Nothing is lost, they just don't appear. Put back after."));
+        right.Controls.Add(_trimKept = Check("Move kept launchers' memory out of RAM",
+            "Steam, control centers and similar stay running, but their idle memory goes to the page file. Windows brings it back if needed."));
         right.Controls.Add(_eco = Check("Efficiency mode for launchers and control centers",
             "They keep running but on low-power CPU time, so they can't cause spikes. Never audio, input or overlays."));
 
@@ -293,6 +299,9 @@ internal sealed class SettingsForm : Form
         _services.Checked = c.StopWindowsServices;
         _visual.Checked = c.TurnOffVisualEffects;
         _eco.Checked = c.EfficiencyModeForKeptTools;
+        _record.Checked = c.PauseGameRecording;
+        _mute.Checked = c.MuteNotifications;
+        _trimKept.Checked = c.TrimKeptToolsMemory;
 
         _startup.Checked = Startup.IsEnabled();
         _startMin.Checked = c.StartMinimized;
@@ -337,6 +346,9 @@ internal sealed class SettingsForm : Form
         c.StopWindowsServices = _services.Checked;
         c.TurnOffVisualEffects = _visual.Checked;
         c.EfficiencyModeForKeptTools = _eco.Checked;
+        c.PauseGameRecording = _record.Checked;
+        c.MuteNotifications = _mute.Checked;
+        c.TrimKeptToolsMemory = _trimKept.Checked;
 
         c.StartMinimized = _startMin.Checked;
         c.ShowNotifications = _notify.Checked;

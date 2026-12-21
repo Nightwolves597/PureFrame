@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.0 (2026-12-21)
+
+More Windows features switched off while you play, and a fix for Restart as admin.
+
+**New**
+- Game Bar background recording is paused during a game (it keeps a rolling video buffer on the GPU). Applies to games started after the boost.
+- Windows pop-up notifications are hidden during a game, and come back after.
+- Kept launchers and control centers have their idle memory moved out of RAM when a game starts.
+- More Windows services paused while you play: printer notifications, Connected Devices (nearby sharing), data usage, location, wallet, parental controls, diagnostics collector.
+- Registry changes are saved with the session, so a crash can't leave them switched.
+
+**Fixed**
+- "Restart as admin" closed PureFrame but the admin copy stayed hidden in the tray, so it looked like nothing happened. The admin copy now opens its window.
+- A normal copy can no longer be locked out by an admin copy: opening PureFrame while it runs as admin now shows its window instead of doing nothing, and says so if it can't.
+
 ## 1.1.0 (2026-12-21)
 
 Closes almost everything a game doesn't need, and trims Windows itself.
