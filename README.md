@@ -128,6 +128,10 @@ src/PureFrame/         The Windows app
 tests/                 Unit tests for the core rules
 ```
 
+## Versions
+
+See the [changelog](CHANGELOG.md) for what changed in each version.
+
 ## Contributing
 
 The most useful contribution is teaching PureFrame about more apps. If something gets closed that shouldn't (a peripheral tool, a launcher, an overlay), or a game isn't detected, add it to the right list in [`KnownProcesses.cs`](src/PureFrame.Core/KnownProcesses.cs), add a test if it's a new kind of rule, and open a pull request.
