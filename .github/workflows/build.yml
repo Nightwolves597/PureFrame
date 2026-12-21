@@ -6,6 +6,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Publish a GitHub release (tag v<version from the project file>) with the downloads"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -27,7 +32,11 @@ jobs:
         id: version
         shell: pwsh
         run: |
-          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '1.0.0-dev' }
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $v = $env:GITHUB_REF_NAME.TrimStart('v') }
+          else {
+            $base = ([xml](Get-Content src/PureFrame/PureFrame.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+            $v = if ('${{ inputs.release }}' -eq 'true') { $base } else { "$base-dev" }
+          }
           "value=$v" >> $env:GITHUB_OUTPUT
 
       - name: Publish
@@ -39,7 +48,7 @@ jobs:
               -p:EnableCompressionInSingleFile=true -p:Version=${{ steps.version.outputs.value }} `
               -o "out/$rid"
             Copy-Item README.md, LICENSE "out/$rid/"
-            Compress-Archive -Path "out/$rid/*" -DestinationPath "PureFrame-$rid.zip" -Force
+            Compress-Archive -Path "out/$rid/*" -DestinationPath "PureFrame-${{ steps.version.outputs.value }}-$rid.zip" -Force
           }
 
       - uses: actions/upload-artifact@v4
@@ -48,8 +57,10 @@ jobs:
           path: PureFrame-*.zip
 
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.version.outputs.value }}
+          name: PureFrame ${{ steps.version.outputs.value }}
           files: PureFrame-*.zip
           generate_release_notes: true
