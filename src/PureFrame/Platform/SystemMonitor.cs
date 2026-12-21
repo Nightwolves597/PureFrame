@@ -14,6 +14,8 @@ internal sealed class SystemMonitor
     public long RamTotal { get; private set; }
     public long RamAvailable { get; private set; }
     public double CpuPercent { get; private set; }
+    /// <summary>Memory Windows itself holds for the kernel and drivers (paged + non-paged pool).</summary>
+    public long RamKernel { get; private set; }
     public IReadOnlyList<GpuAdapter> Adapters { get; } = ReadAdapters();
     public GpuAdapter? PrimaryGpu => Adapters.OrderByDescending(a => a.DedicatedBytes).FirstOrDefault();
 
@@ -25,6 +27,9 @@ internal sealed class SystemMonitor
             RamTotal = (long)m.ullTotalPhys;
             RamAvailable = (long)m.ullAvailPhys;
         }
+
+        if (GetPerformanceInfo(out var perf, (uint)Marshal.SizeOf<PERFORMANCE_INFORMATION>()))
+            RamKernel = (long)((ulong)perf.KernelTotal * (ulong)perf.PageSize);
 
         if (GetSystemTimes(out var idle, out var kernel, out var user))
         {

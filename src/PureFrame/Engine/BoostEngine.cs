@@ -23,8 +23,25 @@ internal sealed class ProcessRow
     public double Gpu { get; init; }
 }
 
+/// <summary>One program (all its processes added up) inside a <see cref="BreakdownGroup"/>.</summary>
+internal sealed record BreakdownItem(string Name, int Count, BoostAction Action, double Cpu, long Ram, long Vram);
+
+/// <summary>Everything of one kind (all games, all Windows parts, all closable apps...) added up, for the usage breakdown.</summary>
+internal sealed class BreakdownGroup
+{
+    public ProcessCategory Category { get; init; }
+    public double Cpu { get; init; }
+    public long Ram { get; init; }
+    public long Vram { get; init; }
+    public IReadOnlyList<BreakdownItem> Items { get; init; } = Array.Empty<BreakdownItem>();
+}
+
 internal sealed class EngineSnapshot
 {
+    public IReadOnlyList<BreakdownGroup> Groups { get; init; } = Array.Empty<BreakdownGroup>();
+    /// <summary>Memory the Windows kernel and drivers hold (not part of any app).</summary>
+    public long RamKernel { get; init; }
+    public int CpuThreads { get; init; }
     public IReadOnlyList<ProcessRow> Rows { get; init; } = Array.Empty<ProcessRow>();
     public double CpuPercent { get; init; }
     public long RamTotal { get; init; }
@@ -801,9 +818,27 @@ internal sealed class BoostEngine : IDisposable
             else vramApps += e.Process.VramBytes;
         }
 
+        var groups = plan.Entries
+            .GroupBy(e => e.Category)
+            .Select(cg => new BreakdownGroup
+            {
+                Category = cg.Key,
+                Cpu = cg.Sum(e => e.Process.CpuPercent),
+                Ram = cg.Sum(e => e.Process.WorkingSetBytes),
+                Vram = cg.Sum(e => e.Process.VramBytes),
+                Items = cg.GroupBy(e => e.Process.Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(ng => new BreakdownItem(ng.Key, ng.Count(), ng.First().Action,
+                        ng.Sum(e => e.Process.CpuPercent), ng.Sum(e => e.Process.WorkingSetBytes), ng.Sum(e => e.Process.VramBytes)))
+                    .ToList(),
+            })
+            .ToList();
+
         var gpu = _sys.PrimaryGpu;
         handler(new EngineSnapshot
         {
+            Groups = groups,
+            RamKernel = _sys.RamKernel,
+            CpuThreads = Environment.ProcessorCount,
             Rows = rows,
             CpuPercent = _sys.CpuPercent,
             RamTotal = _sys.RamTotal,

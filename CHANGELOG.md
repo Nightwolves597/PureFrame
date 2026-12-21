@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1 (2026-12-21)
+
+**New**
+- **Usage breakdown** window (button at the top, or click the CPU, Memory or Video memory card). It splits CPU, RAM or video memory by kind of program (game, launchers, Windows, browsers, apps to close and so on), then program by program, with what happens to each when a game starts and its share of the total. Windows' own kernel and driver memory, the graphics driver's reserved video memory and free space are shown as their own pieces, so the bar always adds up. It updates live.
+
 ## 1.2.0 (2026-12-21)
 
 More Windows features switched off while you play, and a fix for Restart as admin.

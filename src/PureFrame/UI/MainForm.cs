@@ -23,6 +23,7 @@ internal sealed class MainForm : Form
     private readonly Button _boostButton;
     private readonly Button _restoreButton;
     private readonly ContextMenuStrip _rowMenu = new();
+    private BreakdownForm? _breakdown;
 
     private List<ProcessRow> _rows = new();
     private string _sortKey = "vram";
@@ -105,7 +106,10 @@ internal sealed class MainForm : Form
         var right = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Right, Margin = new Padding(0, S(8), 0, 0) };
         var settings = Theme.MakeButton("Settings");
         settings.Click += (_, _) => OpenSettings();
+        var details = Theme.MakeButton("Usage breakdown");
+        details.Click += (_, _) => OpenBreakdown(BreakdownForm.Metric.Ram);
         right.Controls.Add(_pill);
+        right.Controls.Add(details);
         right.Controls.Add(_boostButton);
         right.Controls.Add(_restoreButton);
         right.Controls.Add(settings);
@@ -119,6 +123,11 @@ internal sealed class MainForm : Form
         var cards = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = new Padding(0, 0, 0, S(14)) };
         for (var i = 0; i < 4; i++) cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
         _boostCard.Margin = new Padding(0);
+        foreach (var (card, metric) in new[] { (_cpuCard, BreakdownForm.Metric.Cpu), (_ramCard, BreakdownForm.Metric.Ram), (_vramCard, BreakdownForm.Metric.Vram) })
+        {
+            card.Cursor = Cursors.Hand;
+            card.Click += (_, _) => OpenBreakdown(metric);
+        }
         cards.Controls.Add(_cpuCard, 0, 0);
         cards.Controls.Add(_ramCard, 1, 0);
         cards.Controls.Add(_vramCard, 2, 0);
@@ -445,6 +454,13 @@ internal sealed class MainForm : Form
 
     // ------------------------------------------------------------------ window behaviour
 
+    /// <summary>The "where is it all going" window: CPU, RAM or video memory, kind by kind and program by program.</summary>
+    public void OpenBreakdown(BreakdownForm.Metric metric)
+    {
+        _breakdown ??= new BreakdownForm(_engine);
+        _breakdown.ShowFor(metric, this);
+    }
+
     public void OpenSettings()
     {
         using var dlg = new SettingsForm(_getConfig().Clone());
@@ -487,6 +503,7 @@ internal sealed class MainForm : Form
             TrayApp.Current?.ShowHiddenHint();
             return;
         }
+        _breakdown?.Dispose();
         base.OnFormClosing(e);
     }
 

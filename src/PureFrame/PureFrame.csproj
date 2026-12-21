@@ -19,7 +19,7 @@
     <ApplicationVisualStyles>true</ApplicationVisualStyles>
     <ApplicationUseCompatibleTextRendering>false</ApplicationUseCompatibleTextRendering>
 
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
     <Product>PureFrame</Product>
     <Description>Closes what your game doesn't need, brings it all back when you're done.</Description>
     <Copyright>Copyright (c) 2026 Ali Waheed. MIT License.</Copyright>
