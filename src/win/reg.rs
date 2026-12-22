@@ -58,7 +58,7 @@ impl Key {
     }
     pub fn string(&self, name: &str) -> Option<String> {
         match self.raw(name)? {
-            (REG_SZ | REG_EXPAND_SZ, b) => Some(text(&b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())),
+            (REG_SZ | REG_EXPAND_SZ, b) => Some(text(&b.as_chunks().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>())),
             _ => None,
         }
     }

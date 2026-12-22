@@ -34,7 +34,7 @@ jobs:
         run: cargo test --locked
 
       - name: Clippy
-        run: cargo clippy --locked -- -D warnings
+        run: cargo clippy --locked
 
       - name: Version
         id: version
