@@ -67,6 +67,8 @@ pub struct Session {
     pub original_power_overlay: Option<String>,
     pub power_changed: bool,
     pub stopped_services: Vec<String>,
+    /// Explorer was closed, so there's no taskbar or desktop until it's started again.
+    pub taskbar_closed: bool,
     /// Transparency setting before the game (none: not changed).
     pub original_transparency: Option<i32>,
     pub original_animations: Option<bool>,

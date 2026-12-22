@@ -81,6 +81,10 @@ pub struct Config {
     pub power_mode: PowerMode,
     /// Stop Windows services a game doesn't need (indexing, telemetry, updates...). Needs admin. Restarted after.
     pub stop_windows_services: bool,
+    /// Stop every other part of Windows too, except what it needs to keep running. Needs admin for the services.
+    pub strip_windows: bool,
+    /// Close Explorer: no taskbar, desktop or Windows key until the game closes.
+    pub close_taskbar: bool,
     pub turn_off_visual_effects: bool,
     /// Pause Game Bar's background recording (it keeps a rolling video buffer on the GPU).
     pub pause_game_recording: bool,
@@ -136,6 +140,8 @@ impl Default for Config {
             lower_launcher_priority: true,
             power_mode: PowerMode::BestPerformance,
             stop_windows_services: true,
+            strip_windows: true,
+            close_taskbar: false,
             turn_off_visual_effects: true,
             pause_game_recording: true,
             trim_kept_tools_memory: true,

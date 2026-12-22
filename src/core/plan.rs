@@ -425,6 +425,17 @@ mod tests {
     }
 
     #[test]
+    fn stripping_windows_ends_what_waits_in_ram_but_never_the_core() {
+        let mut s = FakeSystem::new();
+        s.add(1100, 900, "StartMenuExperienceHost.exe");
+        s.add(1200, 900, "sihost.exe");
+        s.add(1300, 700, "dwm.exe");
+        let p = plan(&s);
+        assert_eq!([1100, 1200, 1300, 1000].map(|i| p.act(i)), [Close, Keep, Keep, Keep]);
+        assert_eq!(with(&s, |c| c.strip_windows = false).act(1100), Keep);
+    }
+
+    #[test]
     fn pureframe_and_the_terminal_that_started_it_are_kept() {
         let mut s = FakeSystem::new();
         s.add(4500, 1000, "WindowsTerminal.exe").window = true;

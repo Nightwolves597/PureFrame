@@ -11,6 +11,11 @@ fn main() {
     let has = |a: &str| std::env::args().any(|x| x == a);
     let (hidden, show, waiting) = (has("--tray"), has("--show"), has("--wait"));
 
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(pid) = args.iter().position(|a| a == "--guard").and_then(|i| args.get(i + 1)?.parse().ok()) {
+        return pureframe::win::taskbar::guard(pid);
+    }
+
     // After "Restart as admin" the old copy needs a moment to put everything back and close.
     let mut held = lock(Duration::from_secs(if waiting { 60 } else { 0 }));
     if held.is_none() && !waiting {

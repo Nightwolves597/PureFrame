@@ -50,6 +50,13 @@ const WINDOWS_EXTRAS: &[&str] = &[
     "microsoftedgeupdate.exe", "compattelrunner.exe", "devicecensus.exe", "hxtsr.exe",
 ];
 
+/// Parts of the Start menu, lock screen and pop-ups that wait in RAM for the next time you open them. They're started
+/// again right then, so they're only ended with "only what Windows needs" on.
+const WINDOWS_ON_DEMAND: &[&str] = &[
+    "startmenuexperiencehost.exe", "shellexperiencehost.exe", "lockapp.exe", "screenclippinghost.exe", "useroobebroker.exe",
+    "systemsettingsbroker.exe",
+];
+
 // ---------------------------------------------------------------- Security software
 const SECURITY: &[&str] = &[
     // Microsoft Defender
@@ -368,6 +375,9 @@ pub fn is_critical(n: &str) -> bool {
 pub fn is_windows_extra(n: &str) -> bool {
     WINDOWS_EXTRAS.contains(&n)
 }
+pub fn is_windows_on_demand(n: &str) -> bool {
+    WINDOWS_ON_DEMAND.contains(&n)
+}
 pub fn is_security(n: &str) -> bool {
     SECURITY.contains(&n) || starts(n, SECURITY_PREFIXES)
 }
@@ -447,7 +457,7 @@ mod tests {
     #[test]
     fn every_entry_is_lower_case_or_it_would_never_match() {
         for list in [
-            CRITICAL, WINDOWS_EXTRAS, SECURITY, SECURITY_PREFIXES, ANTI_CHEAT, ANTI_CHEAT_TOKENS, LAUNCHERS, LAUNCHER_PATH_MARKERS,
+            CRITICAL, WINDOWS_EXTRAS, WINDOWS_ON_DEMAND, SECURITY, SECURITY_PREFIXES, ANTI_CHEAT, ANTI_CHEAT_TOKENS, LAUNCHERS, LAUNCHER_PATH_MARKERS,
             MONITORING, MONITORING_PREFIXES, HARDWARE, HARDWARE_PREFIXES, NETWORK, NETWORK_PREFIXES, ACCESSIBILITY, STREAMING,
             VOICE_CHAT, MEDIA, CHROMIUM_BROWSERS, OTHER_BROWSERS, WORK_APPS, WORK_APP_PREFIXES, PAUSE_ONLY_APPS, RUNTIMES, EMULATORS,
             EMULATOR_PREFIXES, NEVER_GAMES, HELPER_TOKENS, INSTALLER_TOKENS, LATENCY_SENSITIVE_TOKENS, NO_RELAUNCH_TOKENS,

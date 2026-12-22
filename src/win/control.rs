@@ -8,7 +8,7 @@ use crate::core::session::{exe_from_command, reopen_command, ClosedApp};
 use crate::core::Key;
 use std::ffi::c_void;
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 use windows_sys::Win32::Foundation::{FILETIME, HANDLE, STILL_ACTIVE, UNICODE_STRING};
 use windows_sys::Win32::Security::*;
 use windows_sys::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
@@ -169,15 +169,20 @@ pub fn reopen(app: &ClosedApp, minimized: bool) -> bool {
     if !Path::new(&exe).is_file() {
         return false;
     }
-    start(Some(&exe), &cmd, minimized || !app.had_window)
+    start(Some(&exe), &cmd, minimized || !app.had_window, true)
 }
 
 /// Runs a program without waiting for it.
 pub fn run(exe: &str, args: &str) -> bool {
-    start(None, &format!("\"{exe}\" {args}"), false)
+    start(None, &format!("\"{exe}\" {args}"), false, true)
 }
 
-fn start(exe: Option<&str>, cmd: &str, minimized: bool) -> bool {
+/// The same, but as admin if PureFrame is.
+pub fn run_as_self(exe: &str, args: &str) -> bool {
+    start(None, &format!("\"{exe}\" {args}"), false, false)
+}
+
+fn start(exe: Option<&str>, cmd: &str, minimized: bool, as_user: bool) -> bool {
     unsafe {
         let mut si: STARTUPINFOW = std::mem::zeroed();
         si.cb = size_of::<STARTUPINFOW>() as u32;
@@ -196,7 +201,7 @@ fn start(exe: Option<&str>, cmd: &str, minimized: bool) -> bool {
         let flags = CREATE_UNICODE_ENVIRONMENT | NORMAL_PRIORITY_CLASS;
 
         let mut ok = false;
-        if let Some(t) = ELEVATED.then(shell_user).flatten() {
+        if let Some(t) = (as_user && *ELEVATED).then(shell_user).flatten() {
             ok = CreateProcessWithTokenW(t.0, 0, exe_p, cmd_w.as_mut_ptr(), flags, std::ptr::null(), dir_p, &si, &mut pi) != 0;
         }
         if !ok {
@@ -210,8 +215,25 @@ fn start(exe: Option<&str>, cmd: &str, minimized: bool) -> bool {
     }
 }
 
-/// The rights of the normal, not-admin user, taken from the desktop.
+/// The desktop's rights from before it was closed, so it can be started again the way it was.
+static REMEMBERED: Mutex<Option<User>> = Mutex::new(None);
+struct User(Handle);
+// Safety: a handle belongs to the whole process, not to one thread.
+unsafe impl Send for User {}
+
+pub fn remember_user() {
+    if let Some(u) = desktop_user() {
+        *REMEMBERED.lock().unwrap() = Some(User(u));
+    }
+}
+
+/// The rights of the normal, not-admin user.
 fn shell_user() -> Option<Handle> {
+    desktop_user().or_else(|| REMEMBERED.lock().unwrap().take().map(|u| u.0))
+}
+
+/// Taken from the desktop, which always belongs to the normal user.
+fn desktop_user() -> Option<Handle> {
     unsafe {
         let shell = Handle::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid_of(GetShellWindow())))?;
         let mut t = std::ptr::null_mut();

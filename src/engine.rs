@@ -11,7 +11,7 @@ use crate::log;
 use crate::win::gpu::Gpu;
 use crate::win::scan::{self, Scanner, Window};
 use crate::win::system::System;
-use crate::win::{control, now_filetime, tweaks, CONFIG_FILE, SESSION_FILE};
+use crate::win::{control, now_filetime, taskbar, tweaks, CONFIG_FILE, SESSION_FILE};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -182,6 +182,9 @@ struct Worker {
     enforced: HashMap<String, u32>,
     game_gone: Option<Instant>,
     detection_off_until: Option<Instant>,
+    leaving_windows: bool,
+    /// When services that came back were last stopped again.
+    services_checked: Instant,
     visible: bool,
     reads: u32,
     last_full: Option<Instant>,
@@ -210,6 +213,8 @@ impl Worker {
             enforced: HashMap::new(),
             game_gone: None,
             detection_off_until: None,
+            leaving_windows: false,
+            services_checked: Instant::now(),
             visible: false,
             reads: 0,
             last_full: None,
@@ -283,7 +288,9 @@ impl Worker {
             }
             Command::WindowsIsClosing(done) => {
                 self.detection_off_until = Some(Instant::now() + Duration::from_secs(60)); // in case it's cancelled
+                self.leaving_windows = true;
                 self.end_boost("Windows is shutting down", false);
+                self.leaving_windows = false;
                 self.skip_reopening();
                 let _ = done.send(());
             }
@@ -357,6 +364,7 @@ impl Worker {
         if self.session.is_some() {
             self.track_games(front, now);
             self.enforce();
+            self.stop_services_again();
         } else if self.detection_off_until.is_none_or(|t| now > t) {
             let found = self.detect(front, now);
             if !found.is_empty() {
@@ -384,6 +392,10 @@ impl Worker {
             return;
         }
         self.scan(true); // per-app video memory, for the totals
+        let mut memory = System::default();
+        memory.update();
+        let used_before = memory.ram_total - memory.ram_free;
+        self.services_checked = Instant::now();
         let manual = games.is_empty();
         let name = games.first().map_or("Manual boost".to_string(), |g| g.name.clone());
         self.session = Some(Session {
@@ -425,6 +437,8 @@ impl Worker {
         let vram = if self.gpu.available() { format!(" and {} video memory", bytes(s.vram_freed)) } else { String::new() };
         let msg = format!("Closed {} and paused {paused}. Freed about {} RAM{vram}.", count(closed as usize, "app"), bytes(s.ram_freed));
         log!("{msg}");
+        memory.update();
+        log!("RAM in use on the whole PC, with your game: {} -> {}", bytes(used_before), bytes(memory.ram_total - memory.ram_free));
         if self.cl.cfg.show_notifications {
             let title = if manual { "Boost is on".into() } else { format!("Boosting {name}") };
             (self.tell)(Event::Notify(title, msg));
@@ -589,7 +603,8 @@ impl Worker {
     }
 
     fn count_closed(&mut self, info: ClosedApp, ram: u64, vram: u64, reopen_later: bool) {
-        let extra = known::is_windows_extra(&info.name.to_lowercase()); // Windows brings these back itself
+        let name = info.name.to_lowercase();
+        let extra = known::is_windows_extra(&name) || known::is_windows_on_demand(&name); // Windows brings these back itself
         self.with(|s| {
             s.ram_freed += ram;
             s.vram_freed += vram;
@@ -690,13 +705,21 @@ impl Worker {
         }
         if cfg.stop_windows_services {
             if *control::ELEVATED {
-                tweaks::stop_services(cfg.list(List::Close), |name| {
+                tweaks::stop_services(&tweaks::Stopping { close_list: cfg.list(List::Close), strip: cfg.strip_windows }, |name| {
                     self.with(|s| s.stopped_services.push(name.into()));
                     self.save();
                 });
             } else {
                 log!("Windows services left running: PureFrame needs admin to pause them");
             }
+        }
+        // Not for a boost started by hand: you'd need the taskbar to start your game.
+        let playing = self.session.as_ref().is_some_and(|s| !s.manual);
+        if cfg.close_taskbar && playing {
+            self.with(|s| s.taskbar_closed = true); // saved first, in case something goes wrong right after
+            self.save();
+            let closed = taskbar::close();
+            self.with(|s| s.taskbar_closed = closed);
         }
     }
 
@@ -800,6 +823,25 @@ impl Worker {
         }
     }
 
+    /// Windows Update and a few others start themselves again after a while.
+    fn stop_services_again(&mut self) {
+        let c = &self.cl.cfg;
+        if self.session.is_none() || !c.stop_windows_services || c.enforce == Enforce::Off || self.services_checked.elapsed() < Duration::from_secs(120) {
+            return;
+        }
+        self.services_checked = Instant::now();
+        let mut again = vec![];
+        tweaks::stop_again(|n| again.push(n.to_string()));
+        if !again.is_empty() {
+            log!("Stopped again: {}", again.join(", "));
+            self.with(|s| {
+                again.retain(|a| !s.stopped_services.contains(a));
+                s.stopped_services.extend(again);
+            });
+            self.save();
+        }
+    }
+
     // -------------------------------------------------------------- putting it all back
 
     fn user_restore(&mut self) {
@@ -829,6 +871,11 @@ impl Worker {
         if let Some(old) = s.original_power_overlay.as_ref().filter(|_| s.power_changed) {
             tweaks::set_power_mode(old);
             log!("Power mode back to {}", tweaks::power_mode_name(old));
+        }
+
+        // Before anything else comes back: apps are opened with its help.
+        if s.taskbar_closed && !self.leaving_windows && !taskbar::open() {
+            log!("Couldn't bring the taskbar back. Press Ctrl+Shift+Esc, choose Run new task and type explorer");
         }
 
         self.game_gone = None;

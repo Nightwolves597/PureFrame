@@ -8,6 +8,7 @@ pub mod reg;
 pub mod scan;
 pub mod startup;
 pub mod system;
+pub mod taskbar;
 pub mod tweaks;
 
 use std::ffi::c_void;

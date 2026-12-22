@@ -34,6 +34,9 @@ impl Classifier {
         }
 
         // Safety lists come first and can't be overridden.
+        if self.cfg.strip_windows && known::is_windows_on_demand(n) {
+            return (WindowsExtra, "Part of Windows that waits in RAM. It comes back when you use it");
+        }
         if known::is_critical(n) {
             return (Critical, "Part of Windows");
         }

@@ -5,6 +5,7 @@ pub mod config;
 pub mod detect;
 pub mod known;
 pub mod plan;
+pub mod services;
 pub mod session;
 #[cfg(test)]
 pub mod testing;

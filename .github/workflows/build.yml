@@ -98,8 +98,34 @@ jobs:
           name: smoke
           path: smoke
 
+  # The settings that stop most of Windows, on Windows 11 and on Windows Server.
+  bare:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-11-arm, exe: win-arm64 }
+          - { os: windows-latest, exe: win-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: PureFrame
+      - name: Stop everything, then put it back
+        timeout-minutes: 10
+        shell: pwsh
+        run: ./tests/bare.ps1 -Exe (Get-Item PureFrame-*-${{ matrix.exe }}.exe).FullName -Out bare
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bare-${{ matrix.os }}
+          path: bare
+
   release:
-    needs: [build, smoke]
+    needs: [build, smoke, bare]
     if: startsWith(github.ref, 'refs/tags/v') || inputs.release
     runs-on: ubuntu-latest
     steps:

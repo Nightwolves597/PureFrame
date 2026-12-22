@@ -3,6 +3,7 @@
 use super::control::ELEVATED;
 use super::reg::{Key, MACHINE, USER};
 use super::{optional_fn, wide};
+use crate::core::services;
 use crate::core::session::{exe_from_command, RegistryChange};
 use crate::log;
 use std::collections::HashSet;
@@ -11,46 +12,6 @@ use windows_sys::Win32::System::Services::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 // ------------------------------------------------------------------ services
-
-/// Windows services a game never needs, and what they do in plain words. Anything to do with audio, network,
-/// Bluetooth, input, the display, Xbox sign-in or anti-cheat is never here, and neither is anything someone else may
-/// rely on, like parental controls.
-const SERVICES: &[(&str, &str)] = &[
-    ("SysMain", "SysMain (preloading apps into RAM)"),
-    ("WSearch", "Windows Search indexing"),
-    ("DiagTrack", "Telemetry"),
-    ("dmwappushservice", "Telemetry push"),
-    ("DoSvc", "Delivery Optimization (sharing updates with other PCs)"),
-    ("wuauserv", "Windows Update"),
-    ("UsoSvc", "Update Orchestrator"),
-    ("BITS", "Background downloads"),
-    ("WerSvc", "Error reporting"),
-    ("PcaSvc", "Program Compatibility Assistant"),
-    ("MapsBroker", "Offline maps downloads"),
-    ("Spooler", "Printing"),
-    ("Fax", "Fax"),
-    ("TrkWks", "Shortcut link tracking"),
-    ("WMPNetworkSvc", "Media sharing"),
-    ("RetailDemo", "Store demo mode"),
-    ("wisvc", "Windows Insider"),
-    ("SSDPSRV", "Network device discovery"),
-    ("PhoneSvc", "Phone service"),
-    ("edgeupdate", "Edge updater"),
-    ("edgeupdatem", "Edge updater"),
-    ("MicrosoftEdgeElevationService", "Edge helper"),
-    ("gupdate", "Google updater"),
-    ("gupdatem", "Google updater"),
-    ("PrintNotify", "Printer notifications"),
-    ("DusmSvc", "Data usage tracking"),
-    ("lfsvc", "Location service"),
-    ("WalletService", "Wallet"),
-    ("diagnosticshub.standardcollector.service", "Diagnostics collector"),
-    ("SharedRealitySvc", "Spatial data (mixed reality)"),
-    ("ClickToRunSvc", "Office updates"),
-    ("AdobeARMservice", "Adobe updater"),
-    ("AGMService", "Adobe licensing check"),
-    ("AGSService", "Adobe licensing check"),
-];
 
 struct Sc(SC_HANDLE);
 impl Drop for Sc {
@@ -79,23 +40,106 @@ impl Sc {
     }
 }
 
-/// Stops what's running from the list above plus the services behind exes on your close list. Reports each one the
-/// moment it's stopped, so a crash halfway can still be undone.
-pub fn stop_services(close_list: &[String], mut stopped: impl FnMut(&str)) {
-    let Some(m) = Sc::manager().filter(|_| *ELEVATED) else { return };
-    let own = services_of(close_list).into_iter().filter(|n| !SERVICES.iter().any(|s| s.0.eq_ignore_ascii_case(n)));
-    let own = own.map(|n| (n.clone(), format!("{n} (from your close list)")));
-    for (name, what) in SERVICES.iter().map(|s| (s.0.to_string(), s.1.to_string())).chain(own) {
-        // Not installed, or Windows protects it.
-        let Some(s) = m.open(&name, SERVICE_STOP | SERVICE_ENUMERATE_DEPENDENTS) else { continue };
-        let st = s.status();
-        if st.dwCurrentState != SERVICE_RUNNING || st.dwControlsAccepted & SERVICE_ACCEPT_STOP == 0 || s.others_need_it() {
-            continue;
+/// Everything that's running and isn't a driver.
+fn running_services() -> Vec<String> {
+    const DRIVERS: u32 = SERVICE_KERNEL_DRIVER | SERVICE_FILE_SYSTEM_DRIVER | SERVICE_RECOGNIZER_DRIVER;
+    const EVERY_KIND: u32 = 0x3FF; // including the ones for one signed-in person
+    unsafe {
+        let m = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE);
+        if m.is_null() {
+            return vec![];
         }
-        let mut st = st;
-        if unsafe { ControlService(s.0, SERVICE_CONTROL_STOP, &mut st) } != 0 {
-            stopped(&name);
-            log!("Stopped service: {what}");
+        let m = Sc(m);
+        let (mut names, mut buf, mut from) = (vec![], vec![0u64; 32 << 10], 0);
+        loop {
+            let (mut need, mut n) = (0, 0);
+            let room = (buf.len() * 8) as u32;
+            let all = EnumServicesStatusExW(
+                m.0, SC_ENUM_PROCESS_INFO, EVERY_KIND, SERVICE_ACTIVE, buf.as_mut_ptr().cast(), room, &mut need, &mut n, &mut from, std::ptr::null(),
+            ) != 0;
+            // Safety: Windows wrote n of these at the start of buf, and their names after them.
+            for s in std::slice::from_raw_parts(buf.as_ptr().cast::<ENUM_SERVICE_STATUS_PROCESSW>(), n as usize) {
+                let st = &s.ServiceStatusProcess;
+                if st.dwServiceType & DRIVERS == 0 && st.dwCurrentState == SERVICE_RUNNING {
+                    let len = (0..).take_while(|i| *s.lpServiceName.add(*i) != 0).count();
+                    names.push(String::from_utf16_lossy(std::slice::from_raw_parts(s.lpServiceName, len)));
+                }
+            }
+            if all || (n == 0 && need == 0) || from == 0 {
+                return names;
+            }
+        }
+    }
+}
+
+const SERVICES_KEY: &str = r"SYSTEM\CurrentControlSet\Services";
+
+/// Whether a service is one of Windows' own, going by the files it runs from.
+fn is_windows_own(name: &str) -> bool {
+    let read = |path: &str, value: &str| Key::read(MACHINE, path).and_then(|k| k.string(value)).unwrap_or_default().to_lowercase();
+    let base = format!(r"{SERVICES_KEY}\{name}");
+    let image = read(&base, "ImagePath");
+    let in_windows = |p: &str| [r"%systemroot%\", r"%windir%\", r"c:\windows\"].iter().any(|w| p.starts_with(w));
+    // Other programs can also live inside svchost, so the file it loads counts too.
+    let dll = read(&format!(r"{base}\Parameters"), "ServiceDll");
+    image.contains(r"\svchost.exe") && (dll.is_empty() || (in_windows(&dll) && !dll.contains(r"\driverstore\")))
+}
+
+/// Which services to stop.
+pub struct Stopping<'a> {
+    /// Your close list: services behind these exes stop too.
+    pub close_list: &'a [String],
+    /// Everything Windows doesn't need, not only the ones known to be useless.
+    pub strip: bool,
+}
+
+/// Stops services and reports each one the moment it's stopped, so a crash halfway can still be undone.
+pub fn stop_services(how: &Stopping, mut stopped: impl FnMut(&str)) {
+    let Some(m) = Sc::manager().filter(|_| *ELEVATED) else { return };
+    let yours = services_of(how.close_list);
+    let mut left: Vec<String> = running_services();
+    left.retain(|n| {
+        services::extra(n).is_some() || yours.iter().any(|y| y.eq_ignore_ascii_case(n)) || (how.strip && !services::needed(n) && is_windows_own(n))
+    });
+    let mut done: Vec<String> = vec![];
+    // One service can hold up another, so what's left is tried again once those are gone.
+    for _ in 0..5 {
+        let before = left.len();
+        left.retain(|name| {
+            // Not allowed: Windows protects a few.
+            let Some(s) = m.open(name, SERVICE_STOP | SERVICE_ENUMERATE_DEPENDENTS) else { return false };
+            let mut st = s.status();
+            if st.dwCurrentState != SERVICE_RUNNING || st.dwControlsAccepted & SERVICE_ACCEPT_STOP == 0 {
+                return false;
+            }
+            if s.others_need_it() || unsafe { ControlService(s.0, SERVICE_CONTROL_STOP, &mut st) } == 0 {
+                return true;
+            }
+            stopped(name);
+            done.push(match services::extra(name) {
+                Some(what) => what.into(),
+                None => name.clone(),
+            });
+            false
+        });
+        if left.is_empty() || left.len() == before {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(400));
+    }
+    if !done.is_empty() {
+        log!("Stopped {} Windows services: {}", done.len(), done.join(", "));
+    }
+}
+
+/// Stops services a game never needs that came back by themselves (Windows Update likes to).
+pub fn stop_again(mut stopped: impl FnMut(&str)) {
+    let Some(m) = Sc::manager().filter(|_| *ELEVATED) else { return };
+    for name in running_services().iter().filter(|n| services::extra(n).is_some()) {
+        let Some(s) = m.open(name, SERVICE_STOP | SERVICE_ENUMERATE_DEPENDENTS) else { continue };
+        let mut st = s.status();
+        if st.dwControlsAccepted & SERVICE_ACCEPT_STOP != 0 && !s.others_need_it() && unsafe { ControlService(s.0, SERVICE_CONTROL_STOP, &mut st) } != 0 {
+            stopped(name);
         }
     }
 }
@@ -104,6 +148,7 @@ pub fn start_services(names: &[String]) -> usize {
     let Some(m) = Sc::manager() else { return 0 };
     names
         .iter()
+        .rev() // the last one stopped is what the others were waiting for
         .filter(|name| {
             let Some(s) = m.open(name, SERVICE_START) else {
                 log!("Couldn't start {name} again. Restarting the PC brings it back.");
@@ -113,14 +158,15 @@ pub fn start_services(names: &[String]) -> usize {
             while s.status().dwCurrentState == SERVICE_STOP_PENDING && Instant::now() < end {
                 std::thread::sleep(Duration::from_millis(100));
             }
-            s.status().dwCurrentState == SERVICE_STOPPED && unsafe { StartServiceW(s.0, 0, std::ptr::null()) } != 0
+            // Another one may have started it already.
+            s.status().dwCurrentState != SERVICE_STOPPED || unsafe { StartServiceW(s.0, 0, std::ptr::null()) } != 0
         })
         .count()
 }
 
 /// Services running in their own process whose exe is one of these names.
 fn services_of(exes: &[String]) -> Vec<String> {
-    let base = r"SYSTEM\CurrentControlSet\Services";
+    let base = SERVICES_KEY;
     let Some(k) = Key::read(MACHINE, base).filter(|_| !exes.is_empty()) else { return vec![] };
     let mut names = k.subkeys();
     names.retain(|s| {
