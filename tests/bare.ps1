@@ -50,8 +50,8 @@ try {
     Start-Sleep 10
     $during = Services
     $usedDuring = UsedMB
-    # Helpers of printing and diagnostics: they leave by themselves once those stop, and only start when needed.
-    $gone = $before | Where-Object { $_ -notin $during -and $_ -notin 'PrintDeviceConfigurationService', 'WdiSystemHost', 'WdiServiceHost' }
+    # What PureFrame says it stopped. Others come and go by themselves, so before and after can't simply be compared.
+    $gone = @((Get-Content -Raw "$dataDir\session.json" | ConvertFrom-Json).StoppedServices)
     Write-Host "SERVICES running before: $($before.Count), during: $($during.Count)"
     Write-Host "STOPPED $($gone -join ' ')"
     Write-Host "STILL RUNNING $($during -join ' ')"
@@ -80,6 +80,7 @@ try {
     $game = Start-Process "$work\pffakegame.exe" -PassThru
     Check 'boost starts again' (WaitFor { (LogCount 'RAM in use on the whole PC') -ge 2 } 90)
     Check 'the taskbar is closed again' (-not (Taskbar))
+    $again = @((Get-Content -Raw "$dataDir\session.json" | ConvertFrom-Json).StoppedServices)
     $pf.Kill()
     Check 'the taskbar comes back after a crash' (WaitFor { Taskbar } 40)
     $game.Kill()
@@ -90,7 +91,7 @@ try {
     Check 'opening it again puts the rest back' (WaitFor { (LogCount "Everything's back") -ge 2 } 120)
     Start-Sleep 5
     $after = Services
-    $missing = $gone | Where-Object { $_ -in $before -and $_ -notin $after }
+    $missing = $again | Where-Object { $_ -notin $after }
     Check "all services run again (missing: $($missing -join ' '))" (-not $missing)
     Check 'no errors in the log' (-not (Select-String -Path $log -Pattern 'Error:|Fatal error|Couldn''t' -Quiet))
 }
