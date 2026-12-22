@@ -59,7 +59,9 @@ foreach ($n in 'fakegame', 'fakeapp') {
 
 # A version 1 config: the window must still open (that default used to hide it).
 New-Item -ItemType Directory -Force $cfgDir | Out-Null
-@{ ConfigVersion = 1; StartMinimized = $true; Games = @('pffakegame.exe'); GameExitGraceSeconds = 3 } | ConvertTo-Json | Set-Content "$cfgDir\config.json"
+# Everything already running belongs to the test machine (its agent is a "background app" too), so it's kept.
+$keep = @(Get-Process | ForEach-Object { "$($_.ProcessName).exe".ToLower() } | Sort-Object -Unique) + 'pwsh.exe', 'conhost.exe', 'openconsole.exe'
+@{ ConfigVersion = 1; StartMinimized = $true; StopWindowsServices = $false; AlwaysKeep = $keep; Games = @('pffakegame.exe'); GameExitGraceSeconds = 3 } | ConvertTo-Json | Set-Content "$cfgDir\config.json"
 New-Item -Force $dvr | Out-Null
 Set-ItemProperty $dvr HistoricalCaptureEnabled 1 -Type DWord
 Set-ItemProperty $dvr AppCaptureEnabled 1 -Type DWord

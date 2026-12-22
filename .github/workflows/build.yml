@@ -69,6 +69,7 @@ jobs:
         with:
           name: PureFrame
       - name: Run the app
+        timeout-minutes: 8
         shell: pwsh
         run: |
           Expand-Archive (Get-Item PureFrame-*-win-x64.zip) app
