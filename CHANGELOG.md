@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.0.0 (2026-12-22)
+
+Rewritten from scratch in Rust. It does the same job with a fraction of the resources, in a new window.
+
+| Hidden in the tray, on the same PC | 1.2.2 | 2.0.0 |
+|---|---|---|
+| RAM | 50 MB | 1 MB |
+| CPU time per second | 2.3 ms | 0.8 ms |
+| Download | 63 MB | 1 MB |
+
+(Measured by the automatic test on GitHub's Windows machine. Every build measures it again.)
+
+**New**
+- **New window.** Home shows how much RAM and video memory your next game gets back, with every running app under it. Usage, your lists, settings and the activity log are pages in the same window instead of separate ones. It's drawn without the graphics card, and closing it frees everything it used.
+- **Starts by itself.** Automatic start is on from the first time you open PureFrame, and it tells you so. If you said no before, it stays off. The switch is at the bottom left.
+- **Updating is just opening the new version.** It closes the old one, puts back anything that one had closed, and takes over automatic start.
+- Click an app to choose what happens to it. Before, that needed a right-click.
+- Sharp on high-resolution screens, also when moving between screens.
+- Works with the keyboard (Tab, Enter, arrows) and with screen readers.
+
+**Changed**
+- Checking for games takes one Windows call instead of opening every process, and is skipped when nothing changed.
+- GPU counters are only read while the window is open or something might be a game, and are closed the rest of the time.
+- Settings are saved the moment you change them.
+- Your settings and lists from version 1 are kept.
+
+**Fixed**
+- The tray icon could be missing when Windows was slow to show the taskbar at sign-in.
+
 ## 1.2.2 (2026-12-22)
 
 PureFrame can now be there for every game without you opening it.

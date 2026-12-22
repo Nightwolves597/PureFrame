@@ -116,6 +116,10 @@ const ROW: f32 = 34.0;
 
 /// Different kinds of program on the Usage page. Neighbours are easy to tell apart, also without red-green vision.
 const KINDS: [u32; 8] = [0x2CD4EF, 0x9A7BFF, 0xF2B84B, 0x5B8DEF, 0xF58FB5, 0x4ADE9C, 0xE07B53, 0xB9C46A];
+/// Past the last color they're all the same grey: small pieces, and a repeated color would be misleading.
+fn kind_color(i: usize) -> u32 {
+    KINDS.get(i).copied().unwrap_or(0x8791A8)
+}
 const SYSTEM: u32 = 0x5C6883;
 const CACHED: u32 = 0x3C4660;
 
@@ -568,7 +572,7 @@ impl View {
 
         let bar = rect(page.x, 146.0, page.w, 22.0);
         c.round(bar, 6.0, RAISED);
-        let pieces: Vec<(&str, f64, u32)> = kinds.iter().enumerate().map(|(i, k)| (k.0, k.2, KINDS[i % KINDS.len()])).chain(rest.iter().map(|r| (r.0, r.1, r.2))).collect();
+        let pieces: Vec<(&str, f64, u32)> = kinds.iter().enumerate().map(|(i, k)| (k.0, k.2, kind_color(i))).chain(rest.iter().map(|r| (r.0, r.1, r.2))).collect();
         let mut x = bar.x;
         for (_, v, color) in &pieces {
             let w = (v / scale) as f32 * bar.w;
@@ -608,7 +612,7 @@ impl View {
             c.text(rect(share, y, 80.0, h), &percent(v / scale * 100.0), f, if f == Font::Strong { TEXT } else { MUTED }, Align::Right);
         };
         for (i, (kind, mut items, sum)) in kinds.into_iter().enumerate() {
-            c.round(rect(page.x, y + 16.0, 9.0, 9.0), 3.0, KINDS[i % KINDS.len()]);
+            c.round(rect(page.x, y + 16.0, 9.0, 9.0), 3.0, kind_color(i));
             line(c, y + 3.0, 35.0, page.x + 18.0, kind, "", sum, Font::Strong, TEXT);
             y += 38.0;
             items.sort_by(|a, b| val(b).total_cmp(&val(a)));
@@ -820,7 +824,7 @@ fn lane(c: &mut Canvas, r: Rect, name: &str, used: u64, total: u64, back: u64, f
     c.text(rect(r.x + w, r.y, 220.0, 20.0), &numbers, Font::Small, MUTED, Align::Left);
     let gain = match freed {
         Some(f) => format!("{} freed for your game", bytes(f)),
-        None => format!("{} comes back when a game starts", bytes(back_now)),
+        None => format!("{} freed when a game starts", bytes(back_now)),
     };
     c.text(rect(r.right() - 320.0, r.y, 320.0, 20.0), &gain, Font::Small, CYAN, Align::Right);
     let bar = rect(r.x, r.y + 24.0, r.w, 10.0);

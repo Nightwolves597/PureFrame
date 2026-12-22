@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main, rust]
+    branches: [main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -57,7 +57,7 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             $exe = "target/$($t.arch)-pc-windows-msvc/release/PureFrame.exe"
             Copy-Item $exe "$name-$($t.rid).exe"
-            Compress-Archive -Path $exe, README.md, LICENSE, CHANGELOG.md -DestinationPath "$name-$($t.rid).zip" -Force
+            Compress-Archive -Path $exe, README.md, LICENSE, THIRD-PARTY.md, CHANGELOG.md -DestinationPath "$name-$($t.rid).zip" -Force
           }
           Get-Item PureFrame-*.exe | Format-Table Name, Length
 
