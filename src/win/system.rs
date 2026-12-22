@@ -2,13 +2,16 @@
 
 use windows_sys::Win32::Foundation::FILETIME;
 use windows_sys::Win32::System::ProcessStatus::{K32GetPerformanceInfo, PERFORMANCE_INFORMATION};
-use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows_sys::Win32::System::SystemInformation::{GetPhysicallyInstalledSystemMemory, GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows_sys::Win32::System::Threading::GetSystemTimes;
 
 #[derive(Default)]
 pub struct System {
     previous: Option<(i64, i64)>,
+    /// What Windows can use. Always a bit less than what's in the PC, a lot less when built-in graphics take a share.
     pub ram_total: u64,
+    /// The memory sticks in the PC, added up.
+    pub ram_installed: u64,
     pub ram_free: u64,
     /// Memory Windows itself holds for the kernel and drivers.
     pub ram_kernel: u64,
@@ -22,6 +25,11 @@ impl System {
             m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
             if GlobalMemoryStatusEx(&mut m) != 0 {
                 (self.ram_total, self.ram_free) = (m.ullTotalPhys, m.ullAvailPhys);
+                if self.ram_installed == 0 {
+                    let mut kb = 0;
+                    let known = GetPhysicallyInstalledSystemMemory(&mut kb) != 0; // some virtual machines don't say
+                    self.ram_installed = if known { (kb << 10).max(self.ram_total) } else { self.ram_total };
+                }
             }
             let mut p: PERFORMANCE_INFORMATION = std::mem::zeroed();
             if K32GetPerformanceInfo(&mut p, size_of::<PERFORMANCE_INFORMATION>() as u32) != 0 {

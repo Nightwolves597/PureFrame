@@ -89,7 +89,7 @@ dependencies = [
 
 [[package]]
 name = "pureframe"
-version = "2.1.1"
+version = "2.1.2"
 dependencies = [
  "accesskit",
  "accesskit_windows",

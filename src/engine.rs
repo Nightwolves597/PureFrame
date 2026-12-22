@@ -82,7 +82,9 @@ pub struct Snapshot {
     pub rows: Vec<Row>,
     pub cpu: f64,
     pub threads: usize,
+    /// What Windows can use, and what's in the PC.
     pub ram_total: u64,
+    pub ram_installed: u64,
     pub ram_free: u64,
     pub ram_kernel: u64,
     pub gpu_ok: bool,
@@ -1009,6 +1011,7 @@ impl Worker {
             cpu: self.sys.cpu,
             threads: std::thread::available_parallelism().map_or(1, |n| n.get()),
             ram_total: self.sys.ram_total,
+            ram_installed: self.sys.ram_installed,
             ram_free: self.sys.ram_free,
             ram_kernel: self.sys.ram_kernel,
             gpu_ok: self.gpu.available(),

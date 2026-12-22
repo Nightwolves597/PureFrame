@@ -5,7 +5,7 @@ use super::canvas::{rect, Align, Canvas, Font, Rect};
 use super::color::*;
 use super::settings::{Item, ITEMS};
 use crate::core::config::List;
-use crate::core::{bytes, duration, percent, Action, Category, Config};
+use crate::core::{bytes, duration, percent, reserved_ram, size, Action, Category, Config};
 use crate::engine::{Row, Snapshot};
 use crate::win::instance::VERSION;
 use std::collections::{HashMap, VecDeque};
@@ -128,6 +128,7 @@ fn kind_color(i: usize) -> u32 {
     KINDS.get(i).copied().unwrap_or(0x8791A8)
 }
 const SYSTEM: u32 = 0x5C6883;
+const RESERVED: u32 = 0x26304A;
 const CACHED: u32 = 0x3C4660;
 
 impl View {
@@ -404,18 +405,25 @@ impl View {
         let (used, vram_total) = (s.ram_total.saturating_sub(s.ram_free), s.vram_total.max(s.vram_used));
         let memory = |used: u64, total: u64, back: u64, freed: Option<u64>| Reading {
             value: bytes(used),
-            about: format!("of {}  \u{B7}  {:.0}%", bytes(total), used as f64 / total.max(1) as f64 * 100.0),
+            about: format!("of {}  \u{B7}  {:.0}%", size(total), used as f64 / total.max(1) as f64 * 100.0),
             gain: match freed {
                 Some(f) => format!("{} freed", bytes(f)),
                 None => format!("Games get {} back", bytes(back.min(used))),
             },
             bar: Some((used, total, if freed.is_some() { 0 } else { back.min(used) })),
+            taken: 0,
         };
-        let load = |v: f64, about: String| Reading { value: format!("{v:.0}%"), about, gain: String::new(), bar: None };
+        // The whole 16 GB you bought, and the part of it the hardware keeps for itself.
+        let mut ram_now = memory(used, s.ram_installed.max(s.ram_total), ram, freed.map(|f| f.0));
+        if let Some(r) = reserved_ram(s.ram_installed, s.ram_total) {
+            ram_now.about = format!("of {}  \u{B7}  {} reserved", size(s.ram_installed), bytes(r));
+            ram_now.taken = r;
+        }
+        let load = |v: f64, about: String| Reading { value: format!("{v:.0}%"), about, gain: String::new(), bar: None, taken: 0 };
         let gpu = short_gpu(&s.gpu_name);
-        let unknown = || Reading { value: "\u{2013}".into(), about: "Not reported by the driver".into(), gain: String::new(), bar: Some((0, 1, 0)) };
+        let unknown = || Reading { value: "\u{2013}".into(), about: "Not reported by the driver".into(), gain: String::new(), bar: Some((0, 1, 0)), taken: 0 };
         let readings = [
-            ("RAM", Column::Ram, memory(used, s.ram_total, ram, freed.map(|f| f.0))),
+            ("RAM", Column::Ram, ram_now),
             ("CPU", Column::Cpu, load(s.cpu, format!("{} threads", s.threads))),
             ("GPU", Column::Gpu, if s.gpu_ok { load(s.gpu_load, gpu) } else { unknown() }),
             ("VRAM", Column::Vram, if s.gpu_ok && vram_total > 0 { memory(s.vram_used, vram_total, vram, freed.map(|f| f.1)) } else { unknown() }),
@@ -447,7 +455,15 @@ impl View {
         c.text(rect(i.x, i.y + 69.0, i.w, 18.0), &v.about, Font::Small, MUTED, Align::Left);
         match v.bar {
             Some(b) => {
-                memory_bar(c, rect(i.x, i.y + 94.0, i.w, 10.0), b, bg);
+                let bar = rect(i.x, i.y + 94.0, i.w, 10.0);
+                memory_bar(c, bar, b, bg);
+                if v.taken > 0 {
+                    let w = (v.taken as f64 / b.1.max(1) as f64) as f32 * bar.w;
+                    c.clip(rect(bar.right() - w, bar.y, w, bar.h));
+                    c.round(bar, 5.0, bg);
+                    c.outline(bar, 5.0, 1.0, 0x4A5672);
+                    c.unclip();
+                }
                 c.text(rect(i.x, i.y + 109.0, i.w, 18.0), &v.gain, Font::Small, CYAN, Align::Left);
             }
             None => {
@@ -620,7 +636,14 @@ impl View {
                 rest.push(("Windows kernel and drivers", kernel, SYSTEM, "Held by Windows itself"));
                 rest.push(("Shared and cached", (used - owned - kernel).max(0.0), CACHED, "Kept by Windows for speed"));
                 rest.push(("Free", s.ram_free as f64, 0, "Ready for your game"));
-                (s.ram_total as f64, format!("{} used of {}", bytes(used as u64), bytes(s.ram_total)))
+                match reserved_ram(s.ram_installed, s.ram_total) {
+                    Some(r) => {
+                        rest.push(("Reserved by hardware", r as f64, RESERVED, "Mostly built-in graphics. Windows can't use it"));
+                        let text = format!("{} used of {} ({} usable)", bytes(used as u64), size(s.ram_installed), bytes(s.ram_total));
+                        (s.ram_installed as f64, text)
+                    }
+                    None => (s.ram_total as f64, format!("{} used of {}", bytes(used as u64), size(s.ram_installed))),
+                }
             }
             Metric::Vram => {
                 let (used, all) = (s.vram_used as f64, s.vram_total.max(s.vram_used) as f64);
@@ -886,6 +909,8 @@ struct Reading {
     gain: String,
     /// In use, total, and how much of it a game gets back. None: show the last two minutes instead.
     bar: Option<(u64, u64, u64)>,
+    /// How much of the total nobody can use.
+    taken: u64,
 }
 
 /// What stays in use, what your game gets back, what's free already.

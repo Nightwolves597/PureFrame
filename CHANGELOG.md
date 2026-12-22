@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.2 (2026-12-22)
+
+**Fixed**
+- **RAM showed less than what's in the PC.** On a 16 GB laptop with built-in graphics it could say 13 GB, because that's all Windows can use. It now shows the full 16 GB and how much of it the hardware reserves. The Usage page lists it too.
+
 ## 2.1.1 (2026-12-22)
 
 **Fixed**

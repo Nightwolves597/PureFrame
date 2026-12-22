@@ -190,6 +190,17 @@ pub fn bytes(b: u64) -> String {
     }
 }
 
+/// The size of a memory stick or card, without a needless ".0": "16 GB", "13.9 GB".
+pub fn size(b: u64) -> String {
+    bytes(b).replace(".0 GB", " GB")
+}
+
+/// The RAM Windows can't use, if it's enough to wonder where it went. Every PC loses a few MB to the hardware;
+/// built-in graphics can take gigabytes.
+pub fn reserved_ram(installed: u64, usable: u64) -> Option<u64> {
+    Some(installed.saturating_sub(usable)).filter(|r| *r >= 512 << 20)
+}
+
 pub fn percent(v: f64) -> String {
     if v < 0.05 {
         "0%".into()
@@ -215,6 +226,9 @@ mod tests {
         assert_eq!(bytes(512 << 20), "512 MB");
         assert_eq!(bytes(3 << 29), "1.5 GB");
         assert_eq!(bytes((1 << 30) - 1), "1.0 GB");
+        assert_eq!((size(16 << 30).as_str(), size(3 << 29).as_str()), ("16 GB", "1.5 GB"));
+        assert_eq!(reserved_ram(16 << 30, 13 << 30), Some(3 << 30));
+        assert_eq!(reserved_ram(16 << 30, (16 << 30) - (120 << 20)), None);
         assert_eq!(percent(0.01), "0%");
         assert_eq!(percent(9.97), "10%");
         assert_eq!(duration(3725), "1h 02m");
