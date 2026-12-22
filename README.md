@@ -74,7 +74,8 @@ The plan is built from the process tree, not just names:
 
 1. Download `PureFrame-<version>-win-x64.exe` from the [Releases](../../releases) page (`win-arm64.exe` for ARM PCs).
 2. Run it. Nothing to install; .NET is built in.
-3. Start a game. That's it.
+3. Say **Yes** when it asks to start automatically. It then opens hidden in the tray whenever you sign in to Windows.
+4. Start a game. It's detected and boosted on its own.
 
 Windows SmartScreen may warn the first time because the exe isn't code-signed. Click **More info**, then **Run anyway**. The full source is here if you'd rather build it yourself.
 
@@ -99,7 +100,7 @@ The activity log is at `%LOCALAPPDATA%\PureFrame\pureframe.log`.
 - **Paused apps look frozen.** If you alt-tab to one mid-game it shows "Not responding". That's expected; it wakes up when the game closes, or right away if you press Restore.
 - **Anti-cheat friendly.** PureFrame never touches the game's memory or files, never injects anything and never closes anti-cheat. It only sets the game's priority, which some anti-cheats block (harmless, it just won't change).
 - **Nothing permanent.** Services are paused, never disabled; settings are switched back; Windows Defender and security software are never touched. If PureFrame or the PC crashes mid-game, the next start puts it all back. No "RAM cleaner" that just empties the file cache.
-- **Run it as admin for the full effect.** Without admin, Windows services and apps that run as admin are left alone. Tick "Start with Windows" while running as admin and it starts as admin at every sign-in, with no prompt.
+- **Run it as admin for the full effect.** Without admin, Windows services and apps that run as admin are left alone. Tick "Start automatically with Windows" while running as admin and it starts as admin at every sign-in, with no prompt.
 - **Some VRAM always stays in use.** Windows' desktop compositor (dwm.exe) needs a few hundred MB for your screen, more on high-resolution or high-refresh displays, and the driver keeps some for itself. That part can't be freed by any app, and it's shown separately on the VRAM card.
 
 ## Build from source

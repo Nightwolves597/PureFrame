@@ -34,12 +34,19 @@ internal sealed class TrayApp : ApplicationContext
         _cfg = AppConfig.Load(AppPaths.ConfigFile);
         if (firstRun) TrySave(_cfg);
 
+        if (!startHidden)
+        {
+            // Opened by hand: this is the copy you want to use from now on.
+            try { Startup.FollowThisExe(); } catch (Exception ex) { Logger.Write($"Couldn't update automatic start: {ex.Message}"); }
+        }
+
         _engine = new BoostEngine(_cfg.Clone());
         _form = new MainForm(_engine, () => _cfg, SaveConfig);
         _ = _form.Handle; // create the window handle now so log lines and updates can be posted to it
 
         _statusItem = new ToolStripMenuItem("Watching for games") { Enabled = false };
-        _startupItem = new ToolStripMenuItem("Start with Windows", null, (_, _) => ToggleStartup()) { Checked = SafeStartupEnabled() };
+        _startupItem = new ToolStripMenuItem("Start automatically", null, (_, _) => ToggleStartup()) { Checked = SafeStartupEnabled() };
+        _form.ShowAutoStart(_startupItem.Checked);
         var menu = new ContextMenuStrip();
         menu.Items.Add(new ToolStripMenuItem("Open PureFrame", null, (_, _) => _form.ShowDashboard()) { Font = Theme.Bold });
         menu.Items.Add(_statusItem);
@@ -81,7 +88,11 @@ internal sealed class TrayApp : ApplicationContext
         SystemEvents.SessionEnding += OnSessionEnding;
         _engine.Start();
 
-        if (forceShow || (!startHidden && (!_cfg.StartMinimized || firstRun))) _form.ShowDashboard();
+        if (forceShow || (!startHidden && (!_cfg.StartMinimized || firstRun)))
+        {
+            _form.ShowDashboard();
+            if (!_cfg.AskedAutoStart && !_startupItem.Checked && !Startup.RunningFromTemp) OnUi(AskAutoStart);
+        }
         else if (firstRun) _tray.ShowBalloonTip(5000, "PureFrame is running", "It's in the tray, watching for games.", ToolTipIcon.None);
     }
 
@@ -104,7 +115,25 @@ internal sealed class TrayApp : ApplicationContext
         TrySave(cfg);
         _cfg = cfg;
         _engine.UpdateConfig(cfg.Clone());
+        RefreshStartup();
+    }
+
+    private void RefreshStartup()
+    {
         _startupItem.Checked = SafeStartupEnabled();
+        _form.ShowAutoStart(_startupItem.Checked);
+    }
+
+    private void AskAutoStart()
+    {
+        var yes = MessageBox.Show(_form,
+            "Start PureFrame automatically?\n\n"
+            + "It will open hidden in the tray when you sign in to Windows, so every game is detected and boosted without you opening anything.\n\n"
+            + "You can change this any time with the checkbox in this window.",
+            "PureFrame: automatic start", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+        _cfg.AskedAutoStart = true;
+        TrySave(_cfg);
+        if (yes) SetStartup(true);
     }
 
     private static void TrySave(AppConfig cfg)
@@ -118,14 +147,20 @@ internal sealed class TrayApp : ApplicationContext
         try { return Startup.IsEnabled(); } catch { return false; }
     }
 
-    private void ToggleStartup()
+    public void ToggleStartup() => SetStartup(!_startupItem.Checked);
+
+    private void SetStartup(bool on)
     {
-        try
-        {
-            Startup.Set(!_startupItem.Checked);
-            _startupItem.Checked = SafeStartupEnabled();
-        }
-        catch (Exception ex) { Logger.Write($"Couldn't change 'Start with Windows': {ex.Message}"); }
+        try { Startup.Set(on); }
+        catch (Exception ex) { Logger.Write($"Couldn't change automatic start: {ex.Message}"); }
+        RefreshStartup();
+        if (_startupItem.Checked == on)
+            Logger.Write(on ? "PureFrame will start by itself when you sign in to Windows." : "PureFrame won't start by itself anymore.");
+        else
+            MessageBox.Show(on
+                    ? "Windows didn't let PureFrame turn on automatic start. The log has the details."
+                    : "Automatic start was set up as admin, so turning it off needs admin too. Click Restart as admin, then try again.",
+                "PureFrame", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     public void ShowHiddenHint()

@@ -65,6 +65,14 @@ internal sealed class MainForm : Form
         _pill.Set("Watching for games", Theme.Success);
     }
 
+    private readonly CheckBox _autoStart = new()
+    {
+        Text = "Start automatically with Windows", AutoSize = true, AutoCheck = false, FlatStyle = FlatStyle.Flat,
+        ForeColor = Theme.Text, Font = Theme.Small, Anchor = AnchorStyles.Right,
+    };
+
+    public void ShowAutoStart(bool on) => _autoStart.Checked = on;
+
     private int S(int px) => (int)Math.Round(px * _scale);
 
     // ------------------------------------------------------------------ layout
@@ -135,9 +143,10 @@ internal sealed class MainForm : Form
         root.Controls.Add(cards, 0, 1);
 
         // List title
-        var listHeader = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true, Margin = new Padding(0, 0, 0, S(6)) };
+        var listHeader = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, AutoSize = true, Margin = new Padding(0, 0, 0, S(6)) };
         listHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         listHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        listHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         listHeader.Controls.Add(new Label { Text = "What's running", Font = Theme.Section, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 0, S(12), 0) }, 0, 0);
         _summary.AutoSize = true;
         _summary.ForeColor = Theme.Muted;
@@ -145,6 +154,11 @@ internal sealed class MainForm : Form
         _summary.Margin = new Padding(0, S(3), 0, 0);
         _summary.Text = "Right-click an app to always keep, close or pause it, or to mark it as a game.";
         listHeader.Controls.Add(_summary, 1, 0);
+        _autoStart.FlatAppearance.BorderColor = Theme.Border;
+        _autoStart.FlatAppearance.CheckedBackColor = Theme.Accent;
+        _autoStart.Margin = new Padding(S(12), 0, 0, 0);
+        _autoStart.Click += (_, _) => TrayApp.Current?.ToggleStartup();
+        listHeader.Controls.Add(_autoStart, 2, 0);
         root.Controls.Add(listHeader, 0, 2);
 
         root.Controls.Add(_grid, 0, 3);

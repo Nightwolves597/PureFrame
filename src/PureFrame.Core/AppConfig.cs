@@ -75,6 +75,8 @@ public sealed class AppConfig
     // ---- app behavior
     /// <summary>Stay hidden even when you open PureFrame yourself. (Starting with Windows is always hidden.)</summary>
     public bool StartMinimized { get; set; }
+    /// <summary>The "start automatically?" question is asked once, the first time the window opens.</summary>
+    public bool AskedAutoStart { get; set; }
     public bool ShowNotifications { get; set; } = true;
     public bool ShowWindowsProcesses { get; set; }
 

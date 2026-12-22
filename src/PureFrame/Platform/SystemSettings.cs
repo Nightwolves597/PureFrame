@@ -72,10 +72,41 @@ internal sealed class WindowsGameList
 internal static class Startup
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    // Where Task Manager and Settings keep "disabled" for startup apps: an odd first byte means switched off.
+    private const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     private const string ValueName = "PureFrame";
     private const string TaskName = "PureFrame";
 
-    public static bool IsEnabled() => RunKeySet() || TaskExists();
+    public static bool IsEnabled() => (RunKeySet() && !DisabledInWindows()) || TaskExists();
+
+    /// <summary>True when the exe was opened straight from a zip or another temporary folder, so it won't be there later.</summary>
+    public static bool RunningFromTemp =>
+        (Environment.ProcessPath ?? "").StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Points an existing sign-in entry at the exe that's running now. Without this, moving the exe breaks it,
+    /// and after downloading a new version (its file name is different) Windows would keep starting the old one.
+    /// </summary>
+    public static void FollowThisExe()
+    {
+        if (Environment.ProcessPath is not { } exe || RunningFromTemp) return;
+        string? entry;
+        using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) entry = k?.GetValue(ValueName) as string;
+        if (entry is not null && !RunKeySet())
+        {
+            SetRunKey(true);
+            Logger.Write("Automatic start now opens this copy of PureFrame.");
+        }
+        if (ProcessControl.IsElevated && RunSchtasks($"/Query /TN \"{TaskName}\" /XML", out var xml) == 0
+            && !xml.Contains(System.Security.SecurityElement.Escape(exe)!, StringComparison.OrdinalIgnoreCase))
+            CreateTask();
+    }
+
+    private static bool DisabledInWindows()
+    {
+        using var k = Registry.CurrentUser.OpenSubKey(ApprovedKey);
+        return k?.GetValue(ValueName) is byte[] { Length: > 0 } b && (b[0] & 1) == 1;
+    }
 
     public static void Set(bool enabled)
     {
@@ -87,6 +118,8 @@ internal static class Startup
                 return;
             }
             SetRunKey(true);
+            using var k = Registry.CurrentUser.OpenSubKey(ApprovedKey, writable: true);
+            k?.DeleteValue(ValueName, throwOnMissingValue: false); // it may have been switched off in Task Manager
         }
         else
         {
@@ -98,7 +131,7 @@ internal static class Startup
     private static bool RunKeySet()
     {
         using var k = Registry.CurrentUser.OpenSubKey(RunKey);
-        return k?.GetValue(ValueName) is string s && s.Contains(Environment.ProcessPath ?? "\0", StringComparison.OrdinalIgnoreCase);
+        return k?.GetValue(ValueName) is string s && s.Contains($"\"{Environment.ProcessPath}\"", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void SetRunKey(bool on)
@@ -142,8 +175,11 @@ internal static class Startup
         finally { try { File.Delete(file); } catch { } }
     }
 
-    private static int RunSchtasks(string args)
+    private static int RunSchtasks(string args) => RunSchtasks(args, out _);
+
+    private static int RunSchtasks(string args, out string output)
     {
+        output = "";
         try
         {
             using var p = Process.Start(new ProcessStartInfo("schtasks.exe", args)
@@ -151,7 +187,9 @@ internal static class Startup
                 CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
             });
             if (p is null) return -1;
-            p.WaitForExit(10000);
+            var text = p.StandardOutput.ReadToEndAsync(); // read while it runs, or a full pipe would block it
+            _ = p.StandardError.ReadToEndAsync();
+            if (p.WaitForExit(10000) && text.Wait(2000)) output = text.Result;
             return p.HasExited ? p.ExitCode : -1;
         }
         catch { return -1; }

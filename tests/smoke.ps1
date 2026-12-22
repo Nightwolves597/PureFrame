@@ -69,12 +69,18 @@ $pers = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 New-Item -Force $pers | Out-Null
 Set-ItemProperty $pers EnableTransparency 1 -Type DWord
 
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+
 try {
     # Opened through Explorer, like a person would (things the test script starts count as the script's own).
     explorer.exe "$work\pffakeapp.exe"
     Check 'stand-in app runs' (WaitFor { Get-Process pffakeapp -ErrorAction SilentlyContinue } 20)
     $pf = Start-Process $Exe -PassThru
     Check 'dashboard opens' (WaitFor { $null -ne (Window 'PureFrame') } 40)
+    Check 'asks about automatic start' (WaitFor { $null -ne (Window 'PureFrame: automatic start') } 15)
+    Shot '0-question'
+    Click (Window 'PureFrame: automatic start') 'Yes' | Out-Null
+    Check 'automatic start is set up' (WaitFor { (Get-ItemProperty $run).PureFrame -eq "`"$Exe`" --tray" } 15)
     Start-Sleep 6; Shot '1-dashboard'
     Check 'breakdown button works' (Click (Window 'PureFrame') 'Usage breakdown')
     Check 'breakdown window opens' (WaitFor { $null -ne (Window 'PureFrame - usage breakdown') } 15)
@@ -106,13 +112,29 @@ try {
     Check 'session file cleaned up' (-not (Test-Path "$dataDir\session.json"))
 
     # The handover behind "Restart as admin": the new copy waits for the old one, then shows its window.
+    # The sign-in entry is left pointing at an older download, which the new copy should correct.
+    Set-ItemProperty $run PureFrame '"C:\old\PureFrame-1.0.0.exe" --tray'
     $next = Start-Process $Exe -ArgumentList '--wait', '--show' -PassThru
     Start-Sleep 5
     Check 'new copy waits while the old one runs' (-not $next.HasExited)
     $pf.Kill(); $pf.WaitForExit()
     Check 'new copy opens its window' (WaitFor { $next.Refresh(); $next.MainWindowTitle -eq 'PureFrame' } 40)
+    Check 'automatic start follows the new copy' ((Get-ItemProperty $run).PureFrame -eq "`"$Exe`" --tray")
     $second = Start-Process $Exe -PassThru
     Check 'a second copy hands over and quits' (WaitFor { $second.HasExited } 30)
+
+    # Sign-in: run exactly what Windows would run, then just start a game without touching PureFrame.
+    $next.Kill(); $next.WaitForExit()
+    Check 'stand-in app is up again' ([bool](Get-Process pffakeapp -ErrorAction SilentlyContinue))
+    $null = (Get-ItemProperty $run).PureFrame -match '^"(.+)" (.+)$'
+    $auto = Start-Process $Matches[1] -ArgumentList $Matches[2] -PassThru
+    Start-Sleep 10; $auto.Refresh()
+    Check 'starts hidden at sign-in' (-not $auto.HasExited -and $auto.MainWindowHandle -eq 0)
+    $game = Start-Process "$work\pffakegame.exe" -PassThru
+    Check 'game is boosted without opening PureFrame' (WaitFor { -not (Get-Process pffakeapp -ErrorAction SilentlyContinue) } 40)
+    Start-Sleep 5
+    $game.Kill()
+    Check 'app comes back again' (WaitFor { Get-Process pffakeapp -ErrorAction SilentlyContinue } 90)
     Check 'no errors in the log' (-not (Select-String -Path $log -Pattern 'Error:|UI error|Fatal error|While exiting' -Quiet))
 }
 finally {

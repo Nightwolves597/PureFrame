@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.2 (2026-12-22)
+
+PureFrame can now be there for every game without you opening it.
+
+**New**
+- **Automatic start.** The first time you open PureFrame it asks if it should start by itself. Say yes and it opens hidden in the tray when you sign in to Windows, then boosts as soon as it detects a game. There's a checkbox for it on the main window too.
+- Releases include a plain .exe, so there's nothing to unzip.
+
+**Fixed**
+- Automatic start kept opening the old version after you downloaded a new one, and stopped working if you moved the exe. It now follows the copy you opened last.
+- The setting showed as on even when PureFrame was switched off in Task Manager's startup apps.
+
 ## 1.2.1 (2026-12-22)
 
 Bug fixes and a new usage breakdown. Every build now also runs the real app on a Windows machine, start to finish.

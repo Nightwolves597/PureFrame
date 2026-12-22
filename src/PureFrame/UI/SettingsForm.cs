@@ -187,8 +187,8 @@ internal sealed class SettingsForm : Form
             "They keep running but on low-power CPU time, so they can't cause spikes. Never audio, input or overlays."));
 
         right.Controls.Add(SectionLabel("PureFrame"));
-        right.Controls.Add(_startup = Check("Start with Windows",
-            "When PureFrame runs as admin, this also starts it as admin at sign-in (no prompt), so services can be paused."));
+        right.Controls.Add(_startup = Check("Start automatically with Windows",
+            "Opens hidden in the tray when you sign in, so games are boosted without opening PureFrame first. When PureFrame runs as admin, this also starts it as admin at sign-in (no prompt), so services can be paused."));
         right.Controls.Add(_startMin = Check("Stay hidden in the tray when I open it", "Starting with Windows is always hidden, whatever this says."));
         right.Controls.Add(_notify = Check("Show notifications"));
         right.Controls.Add(_showWindows = Check("Show Windows' own processes in the list"));
@@ -351,7 +351,7 @@ internal sealed class SettingsForm : Form
         c.ShowNotifications = _notify.Checked;
         c.ShowWindowsProcesses = _showWindows.Checked;
         try { Startup.Set(_startup.Checked); }
-        catch (Exception ex) { Logger.Write($"Couldn't change 'Start with Windows': {ex.Message}"); }
+        catch (Exception ex) { Logger.Write($"Couldn't change automatic start: {ex.Message}"); }
 
         c.Games = FromLines(_games);
         c.NeverGames = FromLines(_never);
