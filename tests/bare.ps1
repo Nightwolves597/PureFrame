@@ -19,6 +19,12 @@ function LogCount([string] $text) { if (Test-Path $log) { @(Select-String -Path 
 Add-Type -Namespace Win -Name Desk -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t);'
 function Taskbar { [Win.Desk]::FindWindow('Shell_TrayWnd', [NullString]::Value) -ne [IntPtr]::Zero }
 function Services { @(Get-CimInstance Win32_Service -Filter "State='Running'" | ForEach-Object Name) }
+# Services that start only when needed also leave when they're done, so being started counts. The rest must be running.
+function Missing($stopped) {
+    $running = Services
+    $byThemselves = Get-CimInstance Win32_Service -Filter "StartMode='Manual'" | ForEach-Object Name
+    @($stopped | Where-Object { $_ -notin $running -and $_ -notin $byThemselves })
+}
 function UsedMB { $o = Get-CimInstance Win32_OperatingSystem; [int](($o.TotalVisibleMemorySize - $o.FreePhysicalMemory) / 1KB) }
 function Online { try { (Invoke-WebRequest https://github.com -UseBasicParsing -TimeoutSec 20).StatusCode -eq 200 } catch { $false } }
 
@@ -69,14 +75,13 @@ try {
     Check 'everything is put back' (WaitFor { (LogCount "Everything's back") -ge 1 } 120)
     Check 'the taskbar is back' (Taskbar)
     Start-Sleep 5
-    $after = Services
-    $missing = $gone | Where-Object { $_ -notin $after }
-    Check "all stopped services run again (missing: $($missing -join ' '))" (-not $missing)
+    Check "all $($gone.Count) stopped services were started again" ((LogCount "Started $($gone.Count) Windows services again") -ge 1)
+    $missing = Missing $gone
+    Check "and are running (missing: $($missing -join ' '))" (-not $missing)
     Check 'session file cleaned up' (-not (Test-Path "$dataDir\session.json"))
     Start-Sleep 15
 
     # Killed mid-game: the taskbar comes back by itself, the rest when PureFrame is opened again.
-    $before = Services
     $game = Start-Process "$work\pffakegame.exe" -PassThru
     Check 'boost starts again' (WaitFor { (LogCount 'RAM in use on the whole PC') -ge 2 } 90)
     Check 'the taskbar is closed again' (-not (Taskbar))
@@ -90,9 +95,9 @@ try {
     $pf = Start-Process $Exe -ArgumentList '--tray' -PassThru
     Check 'opening it again puts the rest back' (WaitFor { (LogCount "Everything's back") -ge 2 } 120)
     Start-Sleep 5
-    $after = Services
-    $missing = $again | Where-Object { $_ -notin $after }
-    Check "all services run again (missing: $($missing -join ' '))" (-not $missing)
+    Check "all $($again.Count) services were started again" ((LogCount "Started $($again.Count) Windows services again") -ge 1)
+    $missing = Missing $again
+    Check "and are running (missing: $($missing -join ' '))" (-not $missing)
     Check 'no errors in the log' (-not (Select-String -Path $log -Pattern 'Error:|Fatal error|Couldn''t' -Quiet))
 }
 catch { Write-Host "::error::Test script stopped: $_ $($_.ScriptStackTrace)"; throw }
