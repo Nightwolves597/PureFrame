@@ -688,6 +688,7 @@ impl Worker {
 
     fn system_tweaks(&mut self) {
         let cfg = self.cl.cfg.clone();
+        log!("DEBUG tweaks");
         if cfg.power_mode == PowerMode::BestPerformance
             && let Some(old) = tweaks::power_mode().filter(|m| m != tweaks::BEST_PERFORMANCE)
             && tweaks::set_power_mode(tweaks::BEST_PERFORMANCE)
@@ -696,6 +697,7 @@ impl Worker {
             self.with(|s| (s.original_power_overlay, s.power_changed) = (Some(old), true));
             self.save();
         }
+        log!("DEBUG power done");
         if cfg.pause_game_recording
             && let Some(c) = tweaks::pause_recording()
         {

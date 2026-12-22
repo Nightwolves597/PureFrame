@@ -77,8 +77,8 @@ const NEEDED: &[&str] = &[
     // disks, shared folders, backups: stopping one halfway could lose something
     "vds", "smphost", "msiscsi", "vss", "swprv", "wbengine", "sdrsvc", "fhsvc", "cscservice", "workfolderssvc", "webclient",
     "lanmanworkstation", "lanmanserver", "dfsr", "nfsclnt",
-    // someone else may be relying on these: remote desktop, a company's or a parent's rules
-    "termservice", "umrdpservice", "sessionenv", "winrm", "dmenrollmentsvc", "uevagentservice", "assignedaccessmanagersvc",
+    // someone else may be relying on these: web servers, remote desktop, a company's or a parent's rules
+    "w3svc", "was", "apphostsvc", "w3logsvc", "termservice", "umrdpservice", "sessionenv", "winrm", "dmenrollmentsvc", "uevagentservice", "assignedaccessmanagersvc",
     // virtual machines and WSL, which PureFrame pauses instead of stopping
     "vmcompute", "vmms", "hns", "hvhost", "nvagent", "wslservice", "lxssmanager", "p9rdrservice",
 ];

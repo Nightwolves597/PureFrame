@@ -51,7 +51,7 @@ fn running_services() -> Vec<String> {
         }
         let m = Sc(m);
         let (mut names, mut buf, mut from) = (vec![], vec![0u64; 32 << 10], 0);
-        loop {
+        for _ in 0..20 {
             let (mut need, mut n) = (0, 0);
             let room = (buf.len() * 8) as u32;
             let all = EnumServicesStatusExW(
@@ -65,10 +65,11 @@ fn running_services() -> Vec<String> {
                     names.push(String::from_utf16_lossy(std::slice::from_raw_parts(s.lpServiceName, len)));
                 }
             }
-            if all || (n == 0 && need == 0) || from == 0 {
-                return names;
+            if all || n == 0 || from == 0 {
+                break;
             }
         }
+        names
     }
 }
 
@@ -102,11 +103,13 @@ pub fn stop_services(how: &Stopping, mut stopped: impl FnMut(&str)) {
         services::extra(n).is_some() || yours.iter().any(|y| y.eq_ignore_ascii_case(n)) || (how.strip && !services::needed(n) && is_windows_own(n))
     });
     let mut done: Vec<String> = vec![];
+    log!("DEBUG {} services to stop", left.len());
     // One service can hold up another, so what's left is tried again once those are gone.
-    for _ in 0..5 {
-        let before = left.len();
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
         left.retain(|name| {
             // Not allowed: Windows protects a few.
+            log!("DEBUG {name}");
             let Some(s) = m.open(name, SERVICE_STOP | SERVICE_ENUMERATE_DEPENDENTS) else { return false };
             let mut st = s.status();
             if st.dwCurrentState != SERVICE_RUNNING || st.dwControlsAccepted & SERVICE_ACCEPT_STOP == 0 {
@@ -122,7 +125,7 @@ pub fn stop_services(how: &Stopping, mut stopped: impl FnMut(&str)) {
             });
             false
         });
-        if left.is_empty() || left.len() == before {
+        if left.is_empty() || Instant::now() > end {
             break;
         }
         std::thread::sleep(Duration::from_millis(400));

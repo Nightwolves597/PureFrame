@@ -6,7 +6,8 @@ use super::scan::pid_of;
 use super::{wide, Handle, OWN_EXE};
 use crate::log;
 use std::time::{Duration, Instant};
-use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
+use windows_sys::Win32::Foundation::WAIT_TIMEOUT;
+use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
 use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, IsWindowVisible, PostMessageW, WM_USER};
 
 /// What the taskbar's own hidden "Exit Explorer" command sends. Explorer saves its settings and leaves, and Windows
@@ -68,10 +69,16 @@ pub fn open() -> bool {
 /// The second copy: waits for the first one to end, however that happens.
 pub fn guard(pid: u32) {
     remember_user();
-    unsafe {
-        if let Some(h) = Handle::new(OpenProcess(PROCESS_SYNCHRONIZE, 0, pid)) {
-            super::control::trim_self();
-            WaitForSingleObject(h.0, INFINITE);
+    if let Some(h) = Handle::new(unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) }) {
+        super::control::trim_self();
+        let mut was_closed = false;
+        let started = Instant::now();
+        while unsafe { WaitForSingleObject(h.0, 2000) } == WAIT_TIMEOUT {
+            was_closed |= !is_open();
+            // It's back, or it never closed: nothing left to guard.
+            if is_open() && (was_closed || started.elapsed() > Duration::from_secs(20)) {
+                return;
+            }
         }
     }
     std::thread::sleep(Duration::from_secs(1));
