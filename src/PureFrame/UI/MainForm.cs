@@ -459,6 +459,7 @@ internal sealed class MainForm : Form
     {
         _breakdown ??= new BreakdownForm(_engine);
         _breakdown.ShowFor(metric, this);
+        _engine.SetUiVisible(true); // refresh right away
     }
 
     public void OpenSettings()
@@ -484,6 +485,7 @@ internal sealed class MainForm : Form
     protected override void OnVisibleChanged(EventArgs e)
     {
         base.OnVisibleChanged(e);
+        if (!Visible) _breakdown?.Hide(); // its numbers stop updating when the dashboard is hidden
         _engine.SetUiVisible(Visible && WindowState != FormWindowState.Minimized);
     }
 

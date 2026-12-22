@@ -99,7 +99,13 @@ internal static class NativeMethods
         public UIntPtr PagefileUsage;
         public UIntPtr PeakPagefileUsage;
         public UIntPtr PrivateUsage;
+        // The two below exist from Windows 10 22H2 on (PROCESS_MEMORY_COUNTERS_EX2).
+        public UIntPtr PrivateWorkingSetSize;
+        public ulong SharedCommitUsage;
     }
+
+    /// <summary>Size of the struct without the two newest fields, for older Windows versions.</summary>
+    public static readonly uint MemoryCountersOldSize = (uint)Marshal.OffsetOf<PROCESS_MEMORY_COUNTERS_EX>(nameof(PROCESS_MEMORY_COUNTERS_EX.PrivateWorkingSetSize));
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool K32GetProcessMemoryInfo(IntPtr hProcess, out PROCESS_MEMORY_COUNTERS_EX counters, uint cb);

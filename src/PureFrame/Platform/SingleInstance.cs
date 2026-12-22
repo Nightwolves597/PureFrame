@@ -7,7 +7,7 @@ namespace PureFrame.Platform;
 /// "Only one PureFrame at a time", working across normal and admin copies. A copy running as admin creates
 /// these objects with an access list that only admins can touch by default, so a normal copy couldn't open
 /// them (and an admin copy's objects would look like "nothing is running"). Here they're created for the
-/// current user explicitly, at a low integrity label, so either kind of copy can reach the other.
+/// current user explicitly, so either kind of copy can reach the other.
 /// </summary>
 internal static class SingleInstance
 {

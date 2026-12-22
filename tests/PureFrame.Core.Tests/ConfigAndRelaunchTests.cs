@@ -144,7 +144,6 @@ public class ConfigAndRelaunchTests
     {
         var cfg = AppConfig.FromJson(new AppConfig().ToJson());
         Assert.True(cfg.PauseGameRecording);
-        Assert.True(cfg.MuteNotifications);
         Assert.True(cfg.TrimKeptToolsMemory);
         Assert.True(cfg.StopWindowsServices);
     }
@@ -160,5 +159,12 @@ public class ConfigAndRelaunchTests
         Assert.Equal(2, back.RegistryChanges.Count);
         Assert.Equal(1, back.RegistryChanges[0].Original);
         Assert.Null(back.RegistryChanges[1].Original);
+    }
+
+    [Fact]
+    public void Old_hidden_by_default_setting_is_dropped_once_but_your_own_choice_sticks()
+    {
+        Assert.False(AppConfig.FromJson("{\"ConfigVersion\":1,\"StartMinimized\":true}").StartMinimized);
+        Assert.True(AppConfig.FromJson("{\"ConfigVersion\":2,\"StartMinimized\":true}").StartMinimized);
     }
 }

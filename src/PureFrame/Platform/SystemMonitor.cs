@@ -17,7 +17,17 @@ internal sealed class SystemMonitor
     /// <summary>Memory Windows itself holds for the kernel and drivers (paged + non-paged pool).</summary>
     public long RamKernel { get; private set; }
     public IReadOnlyList<GpuAdapter> Adapters { get; } = ReadAdapters();
-    public GpuAdapter? PrimaryGpu => Adapters.OrderByDescending(a => a.DedicatedBytes).FirstOrDefault();
+    /// <summary>The card games run on (the one with the most memory), if DXGI could tell.</summary>
+    public DxgiAdapter? PrimaryDxgi { get; } = Dxgi.Adapters().FirstOrDefault();
+    public GpuAdapter? PrimaryGpu { get; }
+
+    public SystemMonitor()
+    {
+        PrimaryGpu = Adapters.FirstOrDefault(a => a.Name == PrimaryDxgi?.Name && a.DedicatedBytes > 0)
+                     ?? (PrimaryDxgi is { } d ? new GpuAdapter(d.Name, d.DedicatedBytes) : null)
+                     ?? Adapters.OrderByDescending(a => a.DedicatedBytes).FirstOrDefault();
+    }
+
 
     public void Update()
     {

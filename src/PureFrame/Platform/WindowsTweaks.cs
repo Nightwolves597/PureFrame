@@ -7,7 +7,8 @@ namespace PureFrame.Platform;
 /// <summary>
 /// Windows services a game never needs. Stopped while you play (only if they were running) and started
 /// again when the game closes. Needs PureFrame to run as admin; without it this is skipped.
-/// Anything to do with audio, network, Bluetooth, input, the display, Xbox sign-in or anti-cheat is never here.
+/// Anything to do with audio, network, Bluetooth, input, the display, Xbox sign-in or anti-cheat is never here,
+/// and neither is anything someone else may rely on, like parental controls.
 /// </summary>
 internal static class WindowsServices
 {
@@ -39,11 +40,9 @@ internal static class WindowsServices
         ("gupdate", "Google updater"),
         ("gupdatem", "Google updater"),
         ("PrintNotify", "Printer notifications"),
-        ("CDPSvc", "Connected Devices Platform (nearby sharing)"),
         ("DusmSvc", "Data usage tracking"),
         ("lfsvc", "Location service"),
         ("WalletService", "Wallet"),
-        ("WpcMonSvc", "Parental controls"),
         ("diagnosticshub.standardcollector.service", "Diagnostics collector"),
         ("SharedRealitySvc", "Spatial data (mixed reality)"),
         ("ClickToRunSvc", "Office updates"),
@@ -55,12 +54,11 @@ internal static class WindowsServices
     /// <summary>
     /// Stops what's running from the built-in list plus the services behind exes on your close list
     /// (nvcontainer.exe on the list stops the NVIDIA container services, for example).
-    /// Returns the names actually stopped.
+    /// Reports each one the moment it's stopped, so a crash halfway can still be undone.
     /// </summary>
-    public static List<string> StopForGame(IReadOnlyCollection<string> closeListExes)
+    public static void StopForGame(IReadOnlyCollection<string> closeListExes, Action<string> onStopped)
     {
-        var stopped = new List<string>();
-        if (!ProcessControl.IsElevated) return stopped;
+        if (!ProcessControl.IsElevated) return;
 
         var targets = BuiltIn.Select(b => (b.Name, b.What)).ToList();
         foreach (var name in ServicesForExes(closeListExes))
@@ -76,13 +74,12 @@ internal static class WindowsServices
                 // Never take down something else with it.
                 if (sc.DependentServices.Any(d => d.Status != ServiceControllerStatus.Stopped)) continue;
                 sc.Stop(); // sends the stop request and returns; the service winds down on its own
-                stopped.Add(name);
+                onStopped(name);
                 Logger.Write($"Stopped service: {what}");
             }
             catch (InvalidOperationException) { /* not installed, or Windows protects it */ }
             catch (Exception ex) { Logger.Write($"Couldn't stop {name}: {ex.Message}"); }
         }
-        return stopped;
     }
 
     public static int StartAgain(IEnumerable<string> names)
@@ -185,17 +182,21 @@ internal static class RegistryTweaks
         catch { }
     }
 
-    /// <summary>Game Bar's "record in the background" keeps a rolling video buffer encoded on the GPU.</summary>
-    public static IEnumerable<PureFrame.Core.RegistryChange> PauseGameRecording()
-    {
-        foreach (var (key, name) in new[] { (GameDvr, "AppCaptureEnabled"), (GameDvr, "HistoricalCaptureEnabled"), (@"System\GameConfigStore", "GameDVR_Enabled") })
-            if (SetDword(key, name, 0) is { } c) yield return c;
-    }
+    /// <summary>
+    /// Game Bar's "record what happened" keeps a rolling video buffer encoded on the GPU. Only that is paused:
+    /// recording or taking a clip yourself (Win+Alt+R) keeps working.
+    /// </summary>
+    public static PureFrame.Core.RegistryChange? PauseBackgroundRecording() =>
+        IsOn(GameDvr, "HistoricalCaptureEnabled") ? SetDword(GameDvr, "HistoricalCaptureEnabled", 0) : null;
 
-    /// <summary>Hides pop-up notifications (nothing is lost; they just don't appear).</summary>
-    public static IEnumerable<PureFrame.Core.RegistryChange> MuteNotifications()
+    private static bool IsOn(string subKey, string name)
     {
-        if (SetDword(@"Software\Microsoft\Windows\CurrentVersion\PushNotifications", "ToastEnabled", 0) is { } c) yield return c;
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(subKey);
+            return k?.GetValue(name) is int v && v != 0;
+        }
+        catch { return false; }
     }
 }
 

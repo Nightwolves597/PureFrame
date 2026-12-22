@@ -25,10 +25,10 @@ The usual "game booster" answer is a pile of registry tweaks, disabled services 
 - **Closes apps politely.** It clicks the X for them (the same `WM_CLOSE` message). If an app hides in the tray instead of quitting, it's ended. If an app asks "Save changes?", it's never forced: it's paused instead.
 - **Closes editors too, safely.** Office, code editors, Photoshop and Firefox get the X click like everything else, because only closing frees their VRAM. If one asks to save, it's paused instead, so no work is lost. (Turn this off in Settings to pause them instead.)
 - **Pauses what must never be closed.** Terminals (they may be running a long job), archive and copy tools, VMs, installers and script runtimes are frozen (no CPU, no GPU work) and their memory is moved out of RAM. They pick up exactly where they were.
-- **Trims Windows itself.** Search, Widgets, Phone Link and other shell extras are ended (Windows starts them again when you open them). Transparency and window animations are switched off. As admin, it also pauses Windows services a game doesn't need: search indexing, SysMain, telemetry, Windows Update, Delivery Optimization, printing and more. Game Bar background recording and pop-up notifications are paused too, and kept launchers have their idle memory moved out of RAM. Everything is put back after.
+- **Trims Windows itself.** Search, Widgets, Phone Link and other shell extras are ended (Windows starts them again when you open them). Transparency and window animations are switched off. As admin, it also pauses Windows services a game doesn't need: search indexing, SysMain, telemetry, Windows Update, Delivery Optimization, printing and more. Game Bar background recording is paused too, and kept launchers have their idle memory moved out of RAM. Everything is put back after.
 - **Stops CPU spikes.** Launchers and laptop control centers keep running but in Windows' efficiency mode, and PureFrame runs itself at low priority in efficiency mode, reading the expensive GPU counters only every few seconds.
 - **Keeps it clear while you play.** Background programs that pop up mid-game (updaters, sync apps) get the same treatment. Things you start yourself are left alone.
-- **Shows what's eating your VRAM.** The dashboard lists every app with its CPU, RAM, VRAM and GPU use, and what will happen to it when a game starts. The VRAM card splits the total into apps, Windows itself (the desktop compositor) and memory the driver keeps for itself.
+- **Shows what's eating your VRAM.** The dashboard lists every app with its CPU, RAM, VRAM and GPU use, and what will happen to it when a game starts. **Usage breakdown** (or a click on a card) splits CPU, RAM or video memory by kind of program, then program by program. The VRAM card splits the total into apps, Windows itself (the desktop compositor) and memory the driver keeps for itself.
 - **Small, real tweaks.** Your game gets "Above normal" CPU priority, launchers drop to "Below normal", and Windows' power mode is switched to Best performance. All of it is undone after.
 - **Puts everything back.** Even if PureFrame or your PC crashes mid-game: the session is saved to disk, and the next start resumes paused apps and undoes the rest.
 
@@ -72,7 +72,7 @@ The plan is built from the process tree, not just names:
 
 ## Install
 
-1. Download `PureFrame-win-x64.zip` from the [Releases](../../releases) page (or `win-arm64` for ARM PCs) and unzip it anywhere.
+1. Download the `win-x64.zip` from the [Releases](../../releases) page (or `win-arm64.zip` for ARM PCs) and unzip it anywhere.
 2. Run `PureFrame.exe`. Nothing to install; .NET is built in.
 3. Start a game. That's it.
 
@@ -107,7 +107,7 @@ The activity log is at `%LOCALAPPDATA%\PureFrame\pureframe.log`.
 You need the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
 
 ```powershell
-git clone https://github.com/<you>/PureFrame.git
+git clone https://github.com/Nightwolves597/PureFrame.git
 cd PureFrame
 dotnet test
 dotnet publish src/PureFrame -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish
@@ -125,7 +125,7 @@ src/PureFrame/         The Windows app
   Platform/            Process scanning, GPU/VRAM counters, pause/close/reopen, power mode
   Engine/              The background engine that ties it together
   UI/                  Dashboard, settings, tray icon, hotkey
-tests/                 Unit tests for the core rules
+tests/                 Unit tests, and smoke.ps1, which runs the real app on Windows in CI
 ```
 
 ## Versions

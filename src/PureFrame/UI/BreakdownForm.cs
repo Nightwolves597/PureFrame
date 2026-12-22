@@ -106,6 +106,7 @@ internal sealed class BreakdownForm : Form
     private readonly Label _headline = new();
     private readonly Label _note = new();
     private readonly StackedBar _bar = new();
+    private readonly TableLayoutPanel _root;
     private readonly DataGridView _grid = new();
     private readonly List<Line> _lines = new();
     private Metric _metric = Metric.Ram;
@@ -135,7 +136,7 @@ internal sealed class BreakdownForm : Form
         _ramBtn.Click += (_, _) => Select(Metric.Ram);
         _vramBtn.Click += (_, _) => Select(Metric.Vram);
 
-        var root = new TableLayoutPanel
+        var root = _root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(S(18), S(14), S(18), S(12)), BackColor = Theme.Bg,
         };
@@ -188,7 +189,7 @@ internal sealed class BreakdownForm : Form
     {
         base.OnHandleCreated(e);
         Theme.UseDarkTitleBar(this);
-        _hook = s => { if (IsHandleCreated && Visible) BeginInvoke(() => Apply(s)); };
+        _hook = s => { if (IsHandleCreated && Visible) BeginInvoke(() => { if (!IsDisposed) Apply(s); }); };
         _engine.SnapshotReady += _hook;
     }
 
@@ -289,7 +290,9 @@ internal sealed class BreakdownForm : Form
                 total > 0 ? value / total * 100 : 0, true, color));
         }
 
-        _bar.Set(pieces, total);
+        // Rounding and shared memory can push the pieces slightly past the whole: never draw outside the bar.
+        _bar.Set(pieces, Math.Max(total, pieces.Sum(p => p.Value)));
+        FitLegend();
         _lines.Clear();
         _lines.AddRange(lines);
 
@@ -301,9 +304,22 @@ internal sealed class BreakdownForm : Form
         _note.Text = _metric switch
         {
             Metric.Cpu => "CPU is each program's share of the whole processor over the last couple of seconds. Programs under 'Close' or 'Pause' stop using it during a game.",
-            Metric.Ram => "RAM per program is its working set (what it holds in memory right now). Shared memory is counted in each program that uses it, so small differences from Task Manager are normal.",
+            Metric.Ram => "RAM per program is the memory only it uses, the same number Task Manager shows. Memory that programs share is in 'Compressed, shared and cached'.",
             _ => "Video memory per program is what its processes hold on the graphics card. 'Driver reserved' is memory the graphics driver keeps for itself, which no program can free.",
         };
+    }
+
+    /// <summary>Makes room for every legend line, however many kinds of program are running.</summary>
+    private void FitLegend()
+    {
+        var wanted = _bar.WantedHeight(_bar.Width) + _bar.Margin.Vertical;
+        if (Math.Abs(_root.RowStyles[2].Height - wanted) > 1) _root.RowStyles[2].Height = wanted;
+    }
+
+    protected override void OnResizeEnd(EventArgs e)
+    {
+        base.OnResizeEnd(e);
+        FitLegend();
     }
 
     // ------------------------------------------------------------------ grid

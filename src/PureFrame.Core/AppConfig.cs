@@ -28,7 +28,8 @@ public enum PowerModeSetting
 /// <summary>User settings, stored as JSON in %APPDATA%\PureFrame\config.json.</summary>
 public sealed class AppConfig
 {
-    public int ConfigVersion { get; set; } = 1;
+    public const int CurrentVersion = 2;
+    public int ConfigVersion { get; set; } = CurrentVersion;
 
     // ---- game detection
     public bool AutoDetectGames { get; set; } = true;
@@ -66,15 +67,14 @@ public sealed class AppConfig
     public bool TurnOffVisualEffects { get; set; } = true;
     /// <summary>Pause Game Bar's background recording (it keeps a rolling video buffer on the GPU). Applies to games started after.</summary>
     public bool PauseGameRecording { get; set; } = true;
-    /// <summary>Hide Windows pop-up notifications during a game.</summary>
-    public bool MuteNotifications { get; set; } = true;
     /// <summary>Move the memory of kept launchers and control centers out of RAM when a game starts (Windows brings it back if needed).</summary>
     public bool TrimKeptToolsMemory { get; set; } = true;
     /// <summary>Run kept background tools (launchers, hardware utilities) in Windows' efficiency mode during games.</summary>
     public bool EfficiencyModeForKeptTools { get; set; } = true;
 
     // ---- app behavior
-    public bool StartMinimized { get; set; } = true;
+    /// <summary>Stay hidden even when you open PureFrame yourself. (Starting with Windows is always hidden.)</summary>
+    public bool StartMinimized { get; set; }
     public bool ShowNotifications { get; set; } = true;
     public bool ShowWindowsProcesses { get; set; }
 
@@ -117,6 +117,12 @@ public sealed class AppConfig
     /// <summary>Cleans lists and clamps numbers into sensible ranges.</summary>
     public void Normalize()
     {
+        if (ConfigVersion < 2)
+        {
+            // Version 1 hid the window by default, so opening the app looked like nothing happened.
+            StartMinimized = false;
+            ConfigVersion = 2;
+        }
         Games = CleanList(Games);
         NeverGames = CleanList(NeverGames);
         AlwaysKeep = CleanList(AlwaysKeep);

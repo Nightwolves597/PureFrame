@@ -198,6 +198,9 @@ internal static class ProcessControl
         return n;
     }
 
+    // PureFrame runs at low priority, and Windows passes that on to anything it starts unless told otherwise.
+    private const uint StartFlags = CREATE_UNICODE_ENVIRONMENT | NORMAL_PRIORITY_CLASS;
+
     /// <summary>
     /// Starts an app again. Store apps go through the shell by app ID. When PureFrame runs as admin,
     /// apps are started with the normal user's rights (borrowed from Explorer), not as admin.
@@ -228,7 +231,7 @@ internal static class ProcessControl
             if (IsElevated && TryStartAsShellUser(exe, cmd, cwd, ref si)) return true;
 
             var sb = new StringBuilder(cmd, Math.Max(cmd.Length + 1, 1024));
-            if (!CreateProcessW(exe, sb, IntPtr.Zero, IntPtr.Zero, false, CREATE_UNICODE_ENVIRONMENT, IntPtr.Zero, cwd, ref si, out var pi))
+            if (!CreateProcessW(exe, sb, IntPtr.Zero, IntPtr.Zero, false, StartFlags, IntPtr.Zero, cwd, ref si, out var pi))
                 return false;
             CloseHandle(pi.hThread);
             CloseHandle(pi.hProcess);
@@ -255,7 +258,7 @@ internal static class ProcessControl
             const uint access = TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_SESSIONID;
             if (!DuplicateTokenEx(token, access, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out primary)) return false;
             var sb = new StringBuilder(cmd, Math.Max(cmd.Length + 1, 1024));
-            if (!CreateProcessWithTokenW(primary, 0, exe, sb, CREATE_UNICODE_ENVIRONMENT, IntPtr.Zero, cwd, ref si, out var pi))
+            if (!CreateProcessWithTokenW(primary, 0, exe, sb, StartFlags, IntPtr.Zero, cwd, ref si, out var pi))
                 return false;
             CloseHandle(pi.hThread);
             CloseHandle(pi.hProcess);

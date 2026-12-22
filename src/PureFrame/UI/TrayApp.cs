@@ -169,14 +169,18 @@ internal sealed class TrayApp : ApplicationContext
         if (_exiting) return;
         _exiting = true;
         Logger.Write("PureFrame is exiting.");
-        _engine.Stop(relaunchApps: true, TimeSpan.FromSeconds(30));
-        SystemEvents.SessionEnding -= OnSessionEnding;
-        _showWait.Unregister(null);
-        _showSignal.Dispose();
-        _hotkey.Dispose();
-        _tray.Visible = false;
-        _tray.Dispose();
-        _form.Dispose();
-        ExitThread();
+        try
+        {
+            _engine.Stop(relaunchApps: true, TimeSpan.FromSeconds(30));
+            SystemEvents.SessionEnding -= OnSessionEnding;
+            _showWait.Unregister(null);
+            _showSignal.Dispose();
+            _hotkey.Dispose();
+            _tray.Visible = false;
+            _tray.Dispose();
+            _form.Dispose();
+        }
+        catch (Exception ex) { Logger.Write($"While exiting: {ex.Message}"); }
+        finally { ExitThread(); } // whatever happens above, never linger and block the next copy
     }
 }

@@ -73,8 +73,8 @@ internal sealed class EngineSnapshot
 internal sealed class BoostEngine : IDisposable
 {
     private readonly ProcessScanner _scanner = new();
-    private readonly GpuMonitor _gpu = new();
     private readonly SystemMonitor _sys = new();
+    private readonly GpuMonitor _gpu;
     private readonly WindowsGameList _windowsGames = new();
     private readonly ConcurrentQueue<Action> _commands = new();
     private readonly AutoResetEvent _wake = new(false);
@@ -111,6 +111,7 @@ internal sealed class BoostEngine : IDisposable
     public BoostEngine(AppConfig cfg)
     {
         ApplyConfig(cfg);
+        _gpu = new GpuMonitor(_sys.PrimaryDxgi?.LuidKey);
         _thread = new Thread(Run) { IsBackground = true, Name = "PureFrame engine" };
     }
 
@@ -230,11 +231,12 @@ internal sealed class BoostEngine : IDisposable
         GamePids = new HashSet<int>(games ?? Enumerable.Empty<int>()),
     };
 
-    private void Scan(bool withGpu)
+    private void Scan(bool withGpu, bool freshLoad = false)
     {
         _windows = WindowEnumerator.Enumerate();
         // Per-engine GPU load is the expensive counter to read, so it's refreshed every third time only.
-        if (withGpu) _gpu.Update(withEngineLoad: _gpuReads++ % 3 == 0);
+        // Except while deciding whether a fullscreen app is a game: that needs fresh numbers.
+        if (withGpu) _gpu.Update(withEngineLoad: freshLoad || _gpuReads++ % 3 == 0);
         _sys.Update();
         _procs = _scanner.Scan(_windows);
         _lastScanHadGpu = withGpu && _gpu.Available;
@@ -254,8 +256,8 @@ internal sealed class BoostEngine : IDisposable
         var fg = WindowEnumerator.GetForeground();
         // GPU counters cost a little CPU, so they're only read when needed: for the dashboard, or to check
         // whether a fullscreen app is a game. Never in the background while you play.
-        var needGpu = _uiVisible || (_session is null && (fg?.IsFullscreen ?? false));
-        Scan(needGpu);
+        var deciding = _session is null && (fg?.IsFullscreen ?? false);
+        Scan(_uiVisible || deciding, freshLoad: deciding);
 
         PruneIgnoredGames();
 
@@ -315,6 +317,7 @@ internal sealed class BoostEngine : IDisposable
             : $"Game detected: {name} ({session.Reason}). Boosting...");
         BoostStateChanged?.Invoke(manual ? "" : name);
 
+        ApplyVisualEffects();
         var plan = _planBuilder.Build(_procs, Context(games.Select(g => g.Pid)));
         var (closed, paused) = Execute(plan.ActionRoots.ToList(), recordForRelaunch: true);
         session.ClosedTotal += closed;
@@ -530,35 +533,35 @@ internal sealed class BoostEngine : IDisposable
             Logger.Write($"Efficiency mode on for {s.Efficiency.Select(x => x.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()} kept tool(s) (launchers, control centers)");
     }
 
+    /// <summary>
+    /// Transparency and animations. Done before anything is paused: Windows tells every open window about the
+    /// change, and a paused window can't answer.
+    /// </summary>
+    private void ApplyVisualEffects()
+    {
+        if (!_cfg.TurnOffVisualEffects) return;
+        var s = _session!;
+        s.OriginalTransparency = VisualEffects.DisableTransparency();
+        Save();
+        if (VisualEffects.DisableAnimations()) s.OriginalAnimations = true;
+        Save();
+        if (s.OriginalTransparency is not null || s.OriginalAnimations is not null)
+            Logger.Write("Transparency and window animations off for the game");
+    }
+
     private void ApplyWindowsTweaks()
     {
         var s = _session!;
-        if (_cfg.TurnOffVisualEffects)
+        if (_cfg.PauseGameRecording && RegistryTweaks.PauseBackgroundRecording() is { } change)
         {
-            s.OriginalTransparency = VisualEffects.DisableTransparency();
-            if (VisualEffects.DisableAnimations()) s.OriginalAnimations = true;
-            if (s.OriginalTransparency is not null || s.OriginalAnimations is not null)
-                Logger.Write("Transparency and window animations off for the game");
+            s.RegistryChanges.Add(change);
+            Save();
+            Logger.Write("Game Bar background recording paused (takes effect for games started from now on)");
         }
-        if (_cfg.PauseGameRecording)
-        {
-            s.RegistryChanges.AddRange(RegistryTweaks.PauseGameRecording());
-            if (s.RegistryChanges.Count > 0) Logger.Write("Game Bar background recording paused (takes effect for games started from now on)");
-        }
-        if (_cfg.MuteNotifications)
-        {
-            var n = RegistryTweaks.MuteNotifications().ToList();
-            s.RegistryChanges.AddRange(n);
-            if (n.Count > 0) Logger.Write("Windows pop-up notifications hidden for the game");
-        }
-        if (s.RegistryChanges.Count > 0) Save();
         if (_cfg.StopWindowsServices)
         {
             if (ProcessControl.IsElevated)
-            {
-                Save();
-                s.StoppedServices.AddRange(WindowsServices.StopForGame(_cfg.AlwaysClose));
-            }
+                WindowsServices.StopForGame(_cfg.AlwaysClose, name => { s.StoppedServices.Add(name); Save(); });
             else Logger.Write("Windows services left running: PureFrame needs admin to pause them (Restart as admin, below)");
         }
     }

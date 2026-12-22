@@ -18,7 +18,7 @@ internal sealed class SettingsForm : Form
     private NumericUpDown _closeTimeout = null!;
     // tweaks
     private ComboBox _priority = null!, _power = null!;
-    private CheckBox _lowerLaunchers = null!, _closeWork = null!, _closeExtras = null!, _services = null!, _visual = null!, _eco = null!, _record = null!, _mute = null!, _trimKept = null!;
+    private CheckBox _lowerLaunchers = null!, _closeWork = null!, _closeExtras = null!, _services = null!, _visual = null!, _eco = null!, _record = null!, _trimKept = null!;
     // app
     private CheckBox _startup = null!, _startMin = null!, _notify = null!, _showWindows = null!;
     // lists
@@ -180,9 +180,7 @@ internal sealed class SettingsForm : Form
         right.Controls.Add(_visual = Check("Turn off transparency and animations",
             "Less work for the desktop compositor (dwm.exe) on your GPU. Put back after the game."));
         right.Controls.Add(_record = Check("Pause Game Bar background recording",
-            "It keeps a rolling video buffer on your GPU. Takes effect for games started after the boost. Put back after."));
-        right.Controls.Add(_mute = Check("Hide Windows pop-up notifications during the game",
-            "Nothing is lost, they just don't appear. Put back after."));
+            "It keeps a rolling video buffer on your GPU. Clips you record yourself still work. Takes effect for games started after the boost. Put back after."));
         right.Controls.Add(_trimKept = Check("Move kept launchers' memory out of RAM",
             "Steam, control centers and similar stay running, but their idle memory goes to the page file. Windows brings it back if needed."));
         right.Controls.Add(_eco = Check("Efficiency mode for launchers and control centers",
@@ -191,7 +189,7 @@ internal sealed class SettingsForm : Form
         right.Controls.Add(SectionLabel("PureFrame"));
         right.Controls.Add(_startup = Check("Start with Windows",
             "When PureFrame runs as admin, this also starts it as admin at sign-in (no prompt), so services can be paused."));
-        right.Controls.Add(_startMin = Check("Start hidden in the tray"));
+        right.Controls.Add(_startMin = Check("Stay hidden in the tray when I open it", "Starting with Windows is always hidden, whatever this says."));
         right.Controls.Add(_notify = Check("Show notifications"));
         right.Controls.Add(_showWindows = Check("Show Windows' own processes in the list"));
 
@@ -300,7 +298,6 @@ internal sealed class SettingsForm : Form
         _visual.Checked = c.TurnOffVisualEffects;
         _eco.Checked = c.EfficiencyModeForKeptTools;
         _record.Checked = c.PauseGameRecording;
-        _mute.Checked = c.MuteNotifications;
         _trimKept.Checked = c.TrimKeptToolsMemory;
 
         _startup.Checked = Startup.IsEnabled();
@@ -347,7 +344,6 @@ internal sealed class SettingsForm : Form
         c.TurnOffVisualEffects = _visual.Checked;
         c.EfficiencyModeForKeptTools = _eco.Checked;
         c.PauseGameRecording = _record.Checked;
-        c.MuteNotifications = _mute.Checked;
         c.TrimKeptToolsMemory = _trimKept.Checked;
 
         c.StartMinimized = _startMin.Checked;

@@ -52,9 +52,12 @@ internal sealed class ProcessScanner
                                 start = c;
                                 cpu = k + u;
                             }
-                            if (K32GetProcessMemoryInfo(h, out var mem, (uint)Marshal.SizeOf<PROCESS_MEMORY_COUNTERS_EX>()))
+                            // Memory only this process uses, the number Task Manager shows. Older Windows versions
+                            // don't report it, so there it's the whole working set.
+                            var hasPrivate = K32GetProcessMemoryInfo(h, out var mem, (uint)Marshal.SizeOf<PROCESS_MEMORY_COUNTERS_EX>());
+                            if (hasPrivate || K32GetProcessMemoryInfo(h, out mem, MemoryCountersOldSize))
                             {
-                                ws = (long)mem.WorkingSetSize.ToUInt64();
+                                ws = (long)(hasPrivate ? mem.PrivateWorkingSetSize : mem.WorkingSetSize).ToUInt64();
                                 priv = (long)mem.PrivateUsage.ToUInt64();
                             }
                         }

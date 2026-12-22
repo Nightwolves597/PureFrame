@@ -15,6 +15,14 @@ internal sealed class GpuMonitor
     private Dictionary<string, CounterSample> _prevEngine = new();
     private int _failures;
 
+    private string? _primaryLuid;
+
+    /// <summary>Count only this graphics card's memory and load (null: all of them together).</summary>
+    public GpuMonitor(string? primaryLuid = null) => _primaryLuid = primaryLuid;
+
+    private bool OnPrimary(string instance) =>
+        _primaryLuid is null || instance.Contains(_primaryLuid, StringComparison.OrdinalIgnoreCase);
+
     public bool Available { get; private set; } = true;
     public IReadOnlyDictionary<int, double> GpuPercentByPid { get; private set; } = new Dictionary<int, double>();
     public IReadOnlyDictionary<int, long> VramByPid { get; private set; } = new Dictionary<int, long>();
@@ -66,7 +74,7 @@ internal sealed class GpuMonitor
                     var eng = ParseEngineType(inst);
                     if (pid <= 0) continue;
                     load[(pid, eng)] = load.GetValueOrDefault((pid, eng)) + v;
-                    engineTotals[eng] = engineTotals.GetValueOrDefault(eng) + v;
+                    if (OnPrimary(inst)) engineTotals[eng] = engineTotals.GetValueOrDefault(eng) + v;
                 }
             }
             _prevEngine = nextPrev;
@@ -83,6 +91,17 @@ internal sealed class GpuMonitor
     {
         {
 
+            var adapterData = _adapterMemory!.ReadCategory();
+            var adapters = adapterData.Contains("Dedicated Usage")
+                ? adapterData["Dedicated Usage"].Values.Cast<InstanceData>().ToList()
+                : new List<InstanceData>();
+            // A driver reset or update gives the card a new ID: look it up again, or count every card.
+            if (_primaryLuid is not null && adapters.Count > 0 && !adapters.Any(d => OnPrimary(d.InstanceName)))
+            {
+                _primaryLuid = Dxgi.Adapters().FirstOrDefault()?.LuidKey;
+                if (!adapters.Any(d => OnPrimary(d.InstanceName))) _primaryLuid = null;
+            }
+
             // Dedicated VRAM per process.
             var vram = new Dictionary<int, long>();
             var memData = _processMemory!.ReadCategory();
@@ -91,17 +110,12 @@ internal sealed class GpuMonitor
                 foreach (InstanceData d in memData["Dedicated Usage"].Values)
                 {
                     var pid = ParsePid(d.InstanceName);
-                    if (pid > 0) vram[pid] = vram.GetValueOrDefault(pid) + d.RawValue;
+                    if (pid > 0 && OnPrimary(d.InstanceName)) vram[pid] = vram.GetValueOrDefault(pid) + d.RawValue;
                 }
             }
             VramByPid = vram;
 
-            long used = 0;
-            var adapterData = _adapterMemory!.ReadCategory();
-            if (adapterData.Contains("Dedicated Usage"))
-                foreach (InstanceData d in adapterData["Dedicated Usage"].Values)
-                    used += d.RawValue;
-            DedicatedUsedTotal = used;
+            DedicatedUsedTotal = adapters.Where(d => OnPrimary(d.InstanceName)).Sum(d => d.RawValue);
         }
     }
 

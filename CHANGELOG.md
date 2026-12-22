@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.3.0 (2026-12-22)
+
+A bug-fix release. Every build now also runs the real app on a Windows machine, start to finish.
+
+**Fixed**
+- Apps reopened after a game ran at below-normal priority, inherited from PureFrame. They come back at normal priority.
+- Opening PureFrame yourself showed nothing but a tray icon. The window now opens (starting with Windows is still hidden).
+- On PCs with two graphics cards (most gaming laptops), video memory of both was added together. Only the card games run on counts now.
+- RAM per app counted shared memory again for every process. It's now the same number Task Manager shows (Windows 10 22H2 and later).
+- Pausing Game Bar's background recording also switched off clips you record yourself. Those keep working now.
+- The Usage breakdown legend was cut off when many kinds of program were running, and the bar could overflow.
+- Windows' visual effects are switched before apps are paused, so Windows never waits on a paused app.
+- Fullscreen games were spotted late because GPU load was read too rarely while deciding.
+- An error while exiting could leave PureFrame running with no window and block the next start.
+- A crash while Windows services are being stopped can no longer leave some of them off.
+
+**Removed**
+- Parental controls and Connected Devices are no longer on the list of services to stop. Parental controls should never have been there.
+- "Hide pop-up notifications": the switch it used isn't reliable, and Windows already turns on Do not disturb during games.
+
 ## 1.2.1 (2026-12-21)
 
 **New**
