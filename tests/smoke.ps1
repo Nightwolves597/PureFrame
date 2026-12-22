@@ -60,7 +60,7 @@ foreach ($n in 'fakegame', 'fakeapp') {
 # A version 1 config: the window must still open (that default used to hide it).
 New-Item -ItemType Directory -Force $cfgDir | Out-Null
 # Everything already running belongs to the test machine (its agent is a "background app" too), so it's kept.
-$keep = @(Get-Process | ForEach-Object { "$($_.ProcessName).exe".ToLower() } | Sort-Object -Unique) + 'pwsh.exe', 'conhost.exe', 'openconsole.exe'
+$keep = @(Get-CimInstance Win32_Process | ForEach-Object { $_.Name.ToLower() } | Sort-Object -Unique) + 'pwsh.exe', 'conhost.exe', 'openconsole.exe'
 @{ ConfigVersion = 1; StartMinimized = $true; StopWindowsServices = $false; AlwaysKeep = $keep; Games = @('pffakegame.exe'); GameExitGraceSeconds = 3 } | ConvertTo-Json | Set-Content "$cfgDir\config.json"
 New-Item -Force $dvr | Out-Null
 Set-ItemProperty $dvr HistoricalCaptureEnabled 1 -Type DWord
@@ -70,7 +70,9 @@ New-Item -Force $pers | Out-Null
 Set-ItemProperty $pers EnableTransparency 1 -Type DWord
 
 try {
-    Start-Process "$work\pffakeapp.exe"
+    # Opened through Explorer, like a person would (things the test script starts count as the script's own).
+    explorer.exe "$work\pffakeapp.exe"
+    Check 'stand-in app runs' (WaitFor { Get-Process pffakeapp -ErrorAction SilentlyContinue } 20)
     $pf = Start-Process $Exe -PassThru
     Check 'dashboard opens' (WaitFor { $null -ne (Window 'PureFrame') } 40)
     Start-Sleep 6; Shot '1-dashboard'

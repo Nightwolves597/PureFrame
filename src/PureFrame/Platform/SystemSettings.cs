@@ -186,13 +186,18 @@ internal static class AppPaths
 internal static class Logger
 {
     private static readonly object Gate = new();
+    private static readonly Queue<string> Last = new();
     public static event Action<string>? Line;
+
+    public static string[] Recent() { lock (Gate) return Last.ToArray(); }
 
     public static void Write(string message)
     {
         var line = $"{DateTime.Now:HH:mm:ss}  {message}";
         lock (Gate)
         {
+            Last.Enqueue(line);
+            if (Last.Count > 50) Last.Dequeue();
             try
             {
                 Directory.CreateDirectory(AppPaths.DataDir);

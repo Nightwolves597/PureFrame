@@ -158,6 +158,8 @@ internal sealed class MainForm : Form
         _log.IntegralHeight = false;
         _log.HorizontalScrollbar = true;
         _log.SelectionMode = SelectionMode.None;
+        Theme.DarkScrollBars(_log);
+        foreach (var line in Logger.Recent()) _log.Items.Add(line); // what happened before this window existed
         var logWrap = new Panel { Dock = DockStyle.Fill, Padding = new Padding(S(10), S(8), S(10), S(6)), BackColor = Theme.Panel, Margin = new Padding(0, S(12), 0, S(8)) };
         logWrap.Controls.Add(_log);
         root.Controls.Add(logWrap, 0, 4);
@@ -223,6 +225,7 @@ internal sealed class MainForm : Form
         g.ColumnHeadersDefaultCellStyle.Padding = new Padding(S(8), 0, S(8), 0);
         typeof(DataGridView).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
             ?.SetValue(g, true);
+        Theme.DarkScrollBars(g);
 
         var weights = new[] { 30f, 14f, 18f, 8f, 10f, 10f, 8f };
         for (var i = 0; i < Columns.Length; i++)
@@ -404,7 +407,7 @@ internal sealed class MainForm : Form
         var pausing = s.Rows.Where(r => r.Action == BoostAction.Suspend).ToList();
         _summary.Text = s.BoostActive
             ? "Game running. New background programs are closed as they start. Right-click an app to change its rule."
-            : $"When a game starts: {closing.Count} apps close (~{Format.Bytes(closing.Sum(r => r.Ram))} RAM, {Format.Bytes(closing.Sum(r => r.Vram))} VRAM), {pausing.Count} pause. Right-click to change.";
+            : $"When a game starts: {closing.Count} {(closing.Count == 1 ? "app closes" : "apps close")} (~{Format.Bytes(closing.Sum(r => r.Ram))} RAM, {Format.Bytes(closing.Sum(r => r.Vram))} VRAM), {pausing.Count} {(pausing.Count == 1 ? "pauses" : "pause")}. Right-click to change.";
 
         ShowRows(s.Rows.ToList());
     }

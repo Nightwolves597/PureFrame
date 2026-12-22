@@ -217,6 +217,7 @@ internal sealed class SettingsForm : Form
         }
 
         var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        Theme.DarkScrollBars(scroll);
         var stack = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, AutoSize = true };
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         stack.Controls.Add(columns, 0, 0);
