@@ -10,9 +10,9 @@ $script:failed = 0
 
 function Live([string] $text) {
     if (-not $env:GH_TOKEN) { return }
-    $script:n++
+    $script:liveN = 1 + $script:liveN
     $text = "$text"; if ($text.Length -gt 135) { $text = $text.Substring(0, 135) }
-    gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f "context=t$('{0:d3}' -f $script:n)" -f "description=$text" *> $null
+    gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f "context=t$('{0:d3}' -f $script:liveN)" -f "description=$text" *> $null
 }
 function Check($what, [bool] $ok) {
     Live "$(if ($ok) {'PASS'} else {'FAIL'}) $what"
