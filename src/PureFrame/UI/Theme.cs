@@ -13,6 +13,7 @@ internal static class Theme
     public static readonly Color Border = ColorTranslator.FromHtml("#242E4D");
     public static readonly Color Text = ColorTranslator.FromHtml("#E6EAF2");
     public static readonly Color Muted = ColorTranslator.FromHtml("#8A93A8");
+    public static readonly Color Disabled = ColorTranslator.FromHtml("#5B647C");
     public static readonly Color Accent = ColorTranslator.FromHtml("#22D3EE");
     public static readonly Color Violet = ColorTranslator.FromHtml("#8B5CF6");
     public static readonly Color Danger = ColorTranslator.FromHtml("#F87171");
@@ -99,7 +100,32 @@ internal static class Theme
         b.FlatAppearance.BorderColor = Border;
         b.FlatAppearance.MouseOverBackColor = primary ? ColorTranslator.FromHtml("#67E8F9") : CardHover;
         b.FlatAppearance.MouseDownBackColor = primary ? ColorTranslator.FromHtml("#0EA5E9") : Selection;
+        // Windows draws disabled text almost black, unreadable on a dark button.
+        b.Paint += (_, e) =>
+        {
+            if (b.Enabled) return;
+            using var fill = new SolidBrush(Panel);
+            using var pen = new Pen(Border);
+            e.Graphics.FillRectangle(fill, b.ClientRectangle);
+            e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
+            TextRenderer.DrawText(e.Graphics, b.Text, b.Font, b.ClientRectangle, Disabled,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        };
         return b;
+    }
+
+    [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int SetWindowTheme(IntPtr hwnd, string app, string? idList);
+
+    /// <summary>Dark scroll bars for a control and the scroll bars inside it.</summary>
+    public static void DarkScrollBars(Control c)
+    {
+        void Apply(Control x)
+        {
+            try { SetWindowTheme(x.Handle, "DarkMode_Explorer", null); } catch { /* older Windows */ }
+        }
+        c.HandleCreated += (_, _) => Apply(c);
+        foreach (var bar in c.Controls.OfType<ScrollBar>()) bar.HandleCreated += (_, _) => Apply(bar);
     }
 
     public static ToolStripRenderer MenuRenderer { get; } = new ToolStripProfessionalRenderer(new DarkColors()) { RoundedEdges = false };

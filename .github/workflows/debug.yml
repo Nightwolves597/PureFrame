@@ -5,7 +5,7 @@ jobs:
   smoke:
     runs-on: windows-latest
     timeout-minutes: 12
-    env: { PLAN_ONLY: "1", GH_TOKEN: "${{ github.token }}" }
+    env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh

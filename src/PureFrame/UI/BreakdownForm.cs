@@ -68,8 +68,8 @@ internal sealed class StackedBar : Control
             using var dot = new SolidBrush(p.Color);
             g.FillEllipse(dot, cx, cy + 5 * scale, 8 * scale, 8 * scale);
             var label = new RectangleF(cx + 14 * scale, cy, colW - 18 * scale, rowH);
-            g.DrawString($"{p.Label}  ", Theme.Small, text, label, fmt);
-            var size = g.MeasureString($"{p.Label}  ", Theme.Small).Width;
+            g.DrawString(p.Label, Theme.Small, text, label, fmt);
+            var size = g.MeasureString(p.Label, Theme.Small).Width + 6 * scale;
             g.DrawString(p.Text, Theme.Small, muted, new RectangleF(label.X + size - 4 * scale, cy, Math.Max(0, label.Width - size), rowH), fmt);
         }
     }
@@ -212,6 +212,7 @@ internal sealed class BreakdownForm : Form
         {
             b.BackColor = mm == m ? Theme.Accent : Theme.Card;
             b.ForeColor = mm == m ? Theme.Bg : Theme.Text;
+            b.FlatAppearance.MouseOverBackColor = mm == m ? Theme.Accent : Theme.CardHover;
         }
         if (_last is not null) Apply(_last);
     }
@@ -298,6 +299,7 @@ internal sealed class BreakdownForm : Form
 
         var first = _grid.FirstDisplayedScrollingRowIndex;
         _grid.RowCount = _lines.Count;
+        if (first < 0) _grid.ClearSelection();
         _grid.Invalidate();
         if (first >= 0 && first < _lines.Count) { try { _grid.FirstDisplayedScrollingRowIndex = first; } catch (InvalidOperationException) { } }
 
@@ -358,9 +360,10 @@ internal sealed class BreakdownForm : Form
         g.ColumnHeadersDefaultCellStyle.Padding = new Padding(S(8), 0, S(8), 0);
         typeof(DataGridView).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
             ?.SetValue(g, true);
+        Theme.DarkScrollBars(g);
 
         var heads = new[] { "Program", "What it is", "When a game starts", "CPU", "RAM", "VRAM", "Share" };
-        var weights = new[] { 30f, 20f, 14f, 8f, 10f, 10f, 8f };
+        var weights = new[] { 28f, 19f, 18f, 8f, 10f, 10f, 8f };
         for (var i = 0; i < heads.Length; i++)
         {
             var col = new DataGridViewTextBoxColumn

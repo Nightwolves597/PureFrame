@@ -33,9 +33,10 @@ public sealed class Classifier
         if (KnownProcesses.IsAntiCheat(n)) return (ProcessCategory.AntiCheat, "Anti-cheat");
 
         // Your own lists.
-        if (_keep.Contains(n)) return (ProcessCategory.UserKeep, "On your keep list");
-        if (_close.Contains(n)) return (ProcessCategory.UserClose, "On your close list");
-        if (_pause.Contains(n)) return (ProcessCategory.UserPause, "On your pause list");
+        var listed = AppConfig.NormalizeExeName(n); // a few programs have no ".exe"; the lists always do
+        if (_keep.Contains(listed)) return (ProcessCategory.UserKeep, "On your keep list");
+        if (_close.Contains(listed)) return (ProcessCategory.UserClose, "On your close list");
+        if (_pause.Contains(listed)) return (ProcessCategory.UserPause, "On your pause list");
 
         // Built-in knowledge.
         if (KnownProcesses.WindowsExtras.Contains(n)) return (ProcessCategory.WindowsExtra, "Part of Windows a game doesn't need (comes back by itself)");

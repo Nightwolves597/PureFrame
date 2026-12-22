@@ -23,6 +23,17 @@ public class PlanBuilderTests
     }
 
     [Fact]
+    public void Your_lists_also_work_for_programs_without_an_exe_extension()
+    {
+        var sys = new FakeSystem();
+        sys.Add(2000, 1000, "some-agent");
+        var cfg = new AppConfig();
+        cfg.SetOverride("some-agent", BoostAction.Keep);
+
+        Assert.Equal(BoostAction.Keep, Build(sys, cfg).Get(2000)!.Action);
+    }
+
+    [Fact]
     public void Ordinary_apps_and_tray_apps_are_closed()
     {
         var sys = new FakeSystem();

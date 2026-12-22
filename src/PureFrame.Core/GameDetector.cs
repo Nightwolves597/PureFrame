@@ -44,9 +44,10 @@ public sealed class GameDetector
         {
             if (p.SessionId != ctx.CurrentSessionId || p.Pid == ctx.SelfPid) continue;
             if (ignoredPids is not null && ignoredPids.Contains(p.Pid)) continue;
-            if (_neverGames.Contains(p.Name)) continue;
+            var listed = AppConfig.NormalizeExeName(p.Name);
+            if (_neverGames.Contains(listed)) continue;
 
-            if (_games.Contains(p.Name))
+            if (_games.Contains(listed))
             {
                 found.Add(new DetectedGame(p.Pid, p.StartTime, p.Name, "On your games list"));
                 continue;

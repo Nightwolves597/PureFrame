@@ -15,6 +15,8 @@ A bug-fix release. Every build now also runs the real app on a Windows machine, 
 - Fullscreen games were spotted late because GPU load was read too rarely while deciding.
 - An error while exiting could leave PureFrame running with no window and block the next start.
 - A crash while Windows services are being stopped can no longer leave some of them off.
+- Your keep, close and pause lists had no effect on programs whose file name doesn't end in .exe.
+- Disabled buttons were unreadable, scroll bars were bright white, and the activity log missed the first lines.
 
 **Removed**
 - Parental controls and Connected Devices are no longer on the list of services to stop. Parental controls should never have been there.
