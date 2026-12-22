@@ -78,7 +78,9 @@ Set-ItemProperty $pers EnableTransparency 1 -Type DWord
 
 try {
     Live "start"
-    Start-Process "$work\pffakeapp.exe"
+    # Opened through Explorer, like a person would (things the test script starts count as the script's own).
+    explorer.exe "$work\pffakeapp.exe"
+    Check 'stand-in app runs' (WaitFor { Get-Process pffakeapp -ErrorAction SilentlyContinue } 20)
     $pf = Start-Process $Exe -PassThru
     Check 'dashboard opens' (WaitFor { $null -ne (Window 'PureFrame') } 40)
     Start-Sleep 6; Shot '1-dashboard'
@@ -92,17 +94,7 @@ try {
     Check 'settings window opens' ($null -ne $s)
     if ($s) { Click $s 'Cancel' | Out-Null }
 
-    if ($env:PLAN_ONLY) {
-        $grid = (Window 'PureFrame').FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), ([Windows.Automation.ControlType]::Table)))
-        foreach ($t in $grid) { foreach ($r in $t.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) {
-            $cells = $r.FindAll('Children', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { try { $_.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { $_.Current.Name } }
-            Write-Host "ROW $($cells -join ' | ')" } }
-        Get-CimInstance Win32_Process | Where-Object SessionId -eq (Get-Process -Id $PID).SessionId | ForEach-Object { Write-Host "PROC $($_.ProcessId) <- $($_.ParentProcessId) $($_.Name) $($_.CommandLine)" }
-        Get-Content "$cfgDir\config.json" | Write-Host
-        return
-    }
-    $game = Start-Process "$work\pffakegame.exe" -PassThru; Live 'game started'
-    1..12 | ForEach-Object { Start-Sleep -Milliseconds 700; $l = (Get-Content $log -Tail 3 -EA SilentlyContinue) -join ' | '; Live $l }
+    $game = Start-Process "$work\pffakegame.exe" -PassThru
     Check 'app closes when the game starts' (WaitFor { -not (Get-Process pffakeapp -ErrorAction SilentlyContinue) } 40)
     Check 'boost finishes' (WaitFor { LogHas 'Freed about' } 60)
     Check 'game still running' (-not $game.HasExited)
