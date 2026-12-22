@@ -103,13 +103,11 @@ pub fn stop_services(how: &Stopping, mut stopped: impl FnMut(&str)) {
         services::extra(n).is_some() || yours.iter().any(|y| y.eq_ignore_ascii_case(n)) || (how.strip && !services::needed(n) && is_windows_own(n))
     });
     let mut done: Vec<String> = vec![];
-    log!("DEBUG {} services to stop", left.len());
     // One service can hold up another, so what's left is tried again once those are gone.
     let end = Instant::now() + Duration::from_secs(5);
     loop {
         left.retain(|name| {
             // Not allowed: Windows protects a few.
-            log!("DEBUG {name}");
             let Some(s) = m.open(name, SERVICE_STOP | SERVICE_ENUMERATE_DEPENDENTS) else { return false };
             let mut st = s.status();
             if st.dwCurrentState != SERVICE_RUNNING || st.dwControlsAccepted & SERVICE_ACCEPT_STOP == 0 {
@@ -231,7 +229,24 @@ pub const BEST_PERFORMANCE: &str = "ded574b5-45a0-4f42-8737-46345c09c238";
 
 type Guid = windows_sys::core::GUID;
 
+/// On some PCs Windows never answers these two calls, so they get a thread of their own and a time limit.
+fn in_time<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new().stack_size(256 << 10).spawn(move || tx.send(f())).ok()?;
+    rx.recv_timeout(Duration::from_secs(3)).ok()
+}
+
 pub fn power_mode() -> Option<String> {
+    in_time(read_power_mode)?
+}
+
+/// None: Windows didn't answer, so it may still change later.
+pub fn set_power_mode(id: &str) -> Option<bool> {
+    let id = id.to_string();
+    in_time(move || write_power_mode(&id))
+}
+
+fn read_power_mode() -> Option<String> {
     let f = optional_fn("powrprof.dll", c"PowerGetActualOverlayScheme")?;
     let f: extern "system" fn(*mut Guid) -> u32 = unsafe { std::mem::transmute(f) };
     let mut g = Guid::from_u128(0);
@@ -243,7 +258,7 @@ pub fn power_mode() -> Option<String> {
     (f(&mut g) == 0).then(|| d(&g))
 }
 
-pub fn set_power_mode(id: &str) -> bool {
+fn write_power_mode(id: &str) -> bool {
     let Some(f) = optional_fn("powrprof.dll", c"PowerSetActiveOverlayScheme") else { return false };
     let Ok(n) = u128::from_str_radix(&id.replace('-', ""), 16) else { return false };
     let g = Guid::from_u128(n);

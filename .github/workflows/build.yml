@@ -106,6 +106,7 @@ jobs:
       matrix:
         include:
           - { os: windows-11-arm, exe: win-arm64 }
+          - { os: windows-11-arm, exe: win-x64 }
           - { os: windows-latest, exe: win-x64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -121,7 +122,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bare-${{ matrix.os }}
+          name: bare-${{ matrix.os }}-${{ matrix.exe }}
           path: bare
 
   release:
