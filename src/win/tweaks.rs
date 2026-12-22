@@ -40,6 +40,9 @@ impl Sc {
     }
 }
 
+/// A few services can be stopped but not started again, even by an admin. Asking for both leaves those alone.
+const STOP_AND_UNDO: u32 = SERVICE_STOP | SERVICE_START | SERVICE_ENUMERATE_DEPENDENTS;
+
 /// Everything that's running and isn't a driver.
 fn running_services() -> Vec<String> {
     const DRIVERS: u32 = SERVICE_KERNEL_DRIVER | SERVICE_FILE_SYSTEM_DRIVER | SERVICE_RECOGNIZER_DRIVER;
@@ -108,7 +111,7 @@ pub fn stop_services(how: &Stopping, mut stopped: impl FnMut(&str)) {
     loop {
         left.retain(|name| {
             // Not allowed: Windows protects a few.
-            let Some(s) = m.open(name, SERVICE_STOP | SERVICE_ENUMERATE_DEPENDENTS) else { return false };
+            let Some(s) = m.open(name, STOP_AND_UNDO) else { return false };
             let mut st = s.status();
             if st.dwCurrentState != SERVICE_RUNNING || st.dwControlsAccepted & SERVICE_ACCEPT_STOP == 0 {
                 return false;
@@ -137,7 +140,7 @@ pub fn stop_services(how: &Stopping, mut stopped: impl FnMut(&str)) {
 pub fn stop_again(mut stopped: impl FnMut(&str)) {
     let Some(m) = Sc::manager().filter(|_| *ELEVATED) else { return };
     for name in running_services().iter().filter(|n| services::extra(n).is_some()) {
-        let Some(s) = m.open(name, SERVICE_STOP | SERVICE_ENUMERATE_DEPENDENTS) else { continue };
+        let Some(s) = m.open(name, STOP_AND_UNDO) else { continue };
         let mut st = s.status();
         if st.dwControlsAccepted & SERVICE_ACCEPT_STOP != 0 && !s.others_need_it() && unsafe { ControlService(s.0, SERVICE_CONTROL_STOP, &mut st) } != 0 {
             stopped(name);
