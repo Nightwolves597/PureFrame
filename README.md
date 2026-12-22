@@ -27,7 +27,7 @@ It closes programs, so that's a fair question.
 
 - **Unsaved work isn't thrown away.** Apps with a window are closed like clicking their X. If one asks to save, it's paused instead of closed. Forcing apps to close is off unless you turn it on or put an app on your "Always close" list.
 - **It never touches** antivirus, Windows Defender, anti-cheat, drivers, VPNs, accessibility tools or Windows itself. It doesn't read or change your game.
-- **Everything it changes is written down first and undone after.** That's transparency, window animations, power mode, Game Bar's background recording, process priorities and, only as admin, a [fixed list of Windows services](src/win/tweaks.rs). Services are stopped, never disabled. If PureFrame or your PC crashes mid-game, the next start puts it all back.
+- **Everything it changes is written down and undone after.** That's transparency, window animations, power mode, Game Bar's background recording, process priorities and, only as admin, a [fixed list of Windows services](src/win/tweaks.rs). Services are stopped, never disabled. If PureFrame or your PC crashes mid-game, the next start puts it all back.
 - **It never goes online.** No account, no telemetry, no update check. There's no networking code in it.
 - **Windows may warn you when you first run it.** That's because the file isn't signed with a paid certificate, not because something was found in it. The code is all here, and the downloads are built from it by [GitHub Actions](../../actions), where every version has to pass a test that runs the app on a real Windows machine.
 - **To remove it,** turn off **Start with Windows**, choose Exit in the tray menu and delete the file. Settings and logs are in `%APPDATA%\PureFrame` and `%LOCALAPPDATA%\PureFrame`.
