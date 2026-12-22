@@ -27,7 +27,7 @@ It closes programs, so that's a fair question.
 
 - **Unsaved work isn't thrown away.** Apps with a window are closed like clicking their X. If one asks to save, it's paused instead of closed. Forcing apps to close is off unless you turn it on or put an app on your "Always close" list.
 - **It never touches** antivirus, Windows Defender, anti-cheat, drivers, VPNs, accessibility tools or Windows itself. It doesn't read or change your game.
-- **Everything it changes is written down and undone after.** That's transparency, window animations, power mode, Game Bar's background recording, process priorities and, only as admin, a [fixed list of Windows services](src/win/tweaks.rs). Services are stopped, never disabled. If PureFrame or your PC crashes mid-game, the next start puts it all back.
+- **Everything it changes is written down and undone after.** That's transparency, window animations, power mode, Game Bar's background recording, process priorities and, only as admin, Windows services. [This file](src/core/services.rs) lists which ones always keep running. Services are stopped, never disabled. If PureFrame or your PC crashes mid-game, the next start puts it all back.
 - **It never goes online.** No account, no telemetry, no update check. There's no networking code in it.
 - **Windows may warn you when you first run it.** That's because the file isn't signed with a paid certificate, not because something was found in it. The code is all here, and the downloads are built from it by [GitHub Actions](../../actions), where every version has to pass a test that runs the app on a real Windows machine.
 - **To remove it,** turn off **Start with Windows**, choose Exit in the tray menu and delete the file. Settings and logs are in `%APPDATA%\PureFrame` and `%LOCALAPPDATA%\PureFrame`.
@@ -40,7 +40,7 @@ It's still a young project. Save your work before the first few games, like you 
 - **Closes apps politely.** It clicks the X for them (the same `WM_CLOSE` message). If an app hides in the tray instead of quitting, it's ended. If an app asks "Save changes?", it's never forced: it's paused instead.
 - **Closes editors too, safely.** Office, code editors, Photoshop and Firefox get the X click like everything else, because only closing frees their VRAM. If one asks to save, it's paused instead, so no work is lost. (Turn this off in Settings to pause them instead.)
 - **Pauses what must never be closed.** Terminals (they may be running a long job), archive and copy tools, VMs, installers and script runtimes are frozen (no CPU, no GPU work) and their memory is moved out of RAM. They pick up exactly where they were.
-- **Trims Windows itself.** Search, Widgets, Phone Link and other shell extras are ended (Windows starts them again when you open them). Transparency and window animations are switched off. As admin, it also pauses Windows services a game doesn't need: search indexing, SysMain, telemetry, Windows Update, Delivery Optimization, printing and more. Game Bar background recording is paused too, and kept launchers have their idle memory moved out of RAM. Everything is put back after.
+- **Trims Windows itself.** Search, Widgets, Phone Link and other shell extras are ended (Windows starts them again when you open them). Transparency and window animations are switched off. As admin, it also stops every Windows service that isn't needed for Windows, sound, internet, input, security or games to work: search indexing, SysMain, telemetry, Windows Update, printing and more. If you want to go all the way, it can close the taskbar and desktop as well (off by default). Game Bar background recording is paused too, and kept launchers have their idle memory moved out of RAM. Everything is put back after.
 - **Stops CPU spikes.** Launchers and laptop control centers keep running but in Windows' efficiency mode, and PureFrame itself is about as light as a program gets: 1 MB of RAM and under 1 ms of CPU time per second while it watches, no graphics memory at all.
 - **Keeps it clear while you play.** Background programs that pop up mid-game (updaters, sync apps) get the same treatment. Things you start yourself are left alone.
 - **Shows what's eating your VRAM.** Home shows your RAM, CPU, GPU and VRAM in big numbers, how much of it your next game gets back, and every app with what will happen to it. **Usage** splits RAM, video memory or CPU by kind of program, then program by program, including what Windows and the graphics driver keep for themselves.
@@ -52,7 +52,7 @@ It's still a young project. Save your work before the first few games, like you 
 | Kept, unless you say otherwise | Closed (reopened after) | Paused (resumed after) |
 |---|---|---|
 | The game and everything it started | Chromium browsers: Chrome, Edge, Brave, Opera, Vivaldi (tabs come back) | Terminals, PowerShell, VMs |
-| Windows' core: Explorer, the taskbar, the compositor | Discord, Teams, Zoom, Spotify (unless you tick "keep") | Archive and copy tools, installers, updaters |
+| Windows' core: Explorer and the taskbar (unless you turn that off), the compositor | Discord, Teams, Zoom, Spotify (unless you tick "keep") | Archive and copy tools, installers, updaters |
 | Antivirus and Windows Security | Word, Excel, VS Code, Photoshop, Firefox... (paused instead if they ask to save) | node, python, java and other runtimes |
 | Anti-cheat (EAC, BattlEye, Vanguard, FACEIT...) | Tray apps: OneDrive, Dropbox, torrents, download managers... | |
 | Launchers your games need (Steam, Epic, Battle.net...) | Windows extras: Search, Widgets, Phone Link (Windows restarts them on demand) | |
@@ -138,11 +138,12 @@ src/core/       Rules and decisions (no Windows calls, fully unit tested)
   classify.rs   What a process is and what happens to it
   plan.rs       The process-tree logic: groups, inheritance, safety
   detect.rs     How games are spotted
+  services.rs   Which Windows services stop and which never do
 src/win/        Everything that talks to Windows: scanning, GPU counters, pause/close/reopen, services
 src/engine.rs   The background thread that ties it together
 src/ui/         The window: a small canvas and the pages drawn on it
 src/app.rs      Tray icon, hotkey, window and messages
-tests/          smoke.ps1 runs the real app on Windows for every build, start to finish
+tests/          smoke.ps1 and bare.ps1 run the real app on Windows for every build, start to finish
 ```
 
 ## Versions

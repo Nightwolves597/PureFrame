@@ -46,12 +46,12 @@ try {
     $game = Start-Process "$work\pffakegame.exe" -PassThru
     $done = WaitFor { (LogCount 'RAM in use on the whole PC') -ge 1 } 90
     Check 'boost finishes' $done
-    if (-not $done) { $pf.Refresh(); $pf.Threads | Format-Table Id, ThreadState, WaitReason, TotalProcessorTime | Out-String | Write-Host; throw 'stuck' }
+    if (-not $done) { $pf.Refresh(); throw "PureFrame $(if ($pf.HasExited) { "crashed ($($pf.ExitCode))" } else { 'is stuck' })" }
     Start-Sleep 10
     $during = Services
     $usedDuring = UsedMB
-    # This one leaves by itself soon after printing stops, and only starts when something prints.
-    $gone = $before | Where-Object { $_ -notin $during -and $_ -ne 'PrintDeviceConfigurationService' }
+    # Helpers of printing and diagnostics: they leave by themselves once those stop, and only start when needed.
+    $gone = $before | Where-Object { $_ -notin $during -and $_ -notin 'PrintDeviceConfigurationService', 'WdiSystemHost', 'WdiServiceHost' }
     Write-Host "SERVICES running before: $($before.Count), during: $($during.Count)"
     Write-Host "STOPPED $($gone -join ' ')"
     Write-Host "STILL RUNNING $($during -join ' ')"

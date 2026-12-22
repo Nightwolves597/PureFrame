@@ -229,24 +229,7 @@ pub const BEST_PERFORMANCE: &str = "ded574b5-45a0-4f42-8737-46345c09c238";
 
 type Guid = windows_sys::core::GUID;
 
-/// On some PCs Windows never answers these two calls, so they get a thread of their own and a time limit.
-fn in_time<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::Builder::new().stack_size(256 << 10).spawn(move || tx.send(f())).ok()?;
-    rx.recv_timeout(Duration::from_secs(3)).ok()
-}
-
 pub fn power_mode() -> Option<String> {
-    in_time(read_power_mode)?
-}
-
-/// None: Windows didn't answer, so it may still change later.
-pub fn set_power_mode(id: &str) -> Option<bool> {
-    let id = id.to_string();
-    in_time(move || write_power_mode(&id))
-}
-
-fn read_power_mode() -> Option<String> {
     let f = optional_fn("powrprof.dll", c"PowerGetActualOverlayScheme")?;
     let f: extern "system" fn(*mut Guid) -> u32 = unsafe { std::mem::transmute(f) };
     let mut g = Guid::from_u128(0);
@@ -258,13 +241,13 @@ fn read_power_mode() -> Option<String> {
     (f(&mut g) == 0).then(|| d(&g))
 }
 
-fn write_power_mode(id: &str) -> bool {
+pub fn set_power_mode(id: &str) -> bool {
     let Some(f) = optional_fn("powrprof.dll", c"PowerSetActiveOverlayScheme") else { return false };
     let Ok(n) = u128::from_str_radix(&id.replace('-', ""), 16) else { return false };
     let g = Guid::from_u128(n);
-    // A 16-byte struct is passed by address on 64-bit Windows for x64, and in registers on ARM: let the compiler decide.
-    let f: extern "system" fn(Guid) -> u32 = unsafe { std::mem::transmute(f) };
-    f(g) == 0
+    // It wants the address of the ID. Passing the ID itself happens to work on x64, but crashes on ARM.
+    let f: extern "system" fn(*const Guid) -> u32 = unsafe { std::mem::transmute(f) };
+    f(&g) == 0
 }
 
 pub fn power_mode_name(id: &str) -> &str {

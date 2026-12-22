@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.2.0 (2026-12-23)
+
+**New**
+- **Only what Windows needs.** During a game, PureFrame used to stop a fixed list of Windows services. Now it knows what Windows needs (sound, internet, input, screen, sign-in, security, Xbox and game services) and stops the rest of Windows' own services. The Start menu, lock screen and similar parts that wait in RAM are closed too. On a clean Windows 11 test machine, this and closing the taskbar took RAM in use from 3.2 GB to 2.8 GB. Services need PureFrame to run as admin. Turn it off with **Stop everything Windows doesn't need** in Settings.
+- **Close the taskbar and desktop too** (off unless you turn it on). Frees what Explorer uses. If PureFrame ever stops in the middle of a game, a small second copy brings your desktop back.
+- Services that start themselves again during a game, like Windows Update, are stopped again.
+- The activity log says how much RAM the whole PC used before and after.
+
+**Fixed**
+- **ARM PCs:** PureFrame crashed when a game started, because of a mistake in how it switched the power mode.
+
 ## 2.1.2 (2026-12-22)
 
 **Fixed**

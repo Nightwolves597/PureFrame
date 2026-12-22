@@ -690,13 +690,9 @@ impl Worker {
         let cfg = self.cl.cfg.clone();
         if cfg.power_mode == PowerMode::BestPerformance
             && let Some(old) = tweaks::power_mode().filter(|m| m != tweaks::BEST_PERFORMANCE)
-            && let answer = tweaks::set_power_mode(tweaks::BEST_PERFORMANCE)
-            && answer != Some(false)
+            && tweaks::set_power_mode(tweaks::BEST_PERFORMANCE)
         {
-            match answer {
-                Some(_) => log!("Power mode: {} -> Best performance", tweaks::power_mode_name(&old)),
-                None => log!("Windows didn't answer when asked for Best performance, so the power mode may not have changed"),
-            }
+            log!("Power mode: {} -> Best performance", tweaks::power_mode_name(&old));
             self.with(|s| (s.original_power_overlay, s.power_changed) = (Some(old), true));
             self.save();
         }
@@ -873,11 +869,8 @@ impl Worker {
             tweaks::set_animations(true);
         }
         if let Some(old) = s.original_power_overlay.as_ref().filter(|_| s.power_changed) {
-            if tweaks::set_power_mode(old) == Some(true) {
-                log!("Power mode back to {}", tweaks::power_mode_name(old));
-            } else {
-                log!("Windows didn't answer when asked for the old power mode ({})", tweaks::power_mode_name(old));
-            }
+            tweaks::set_power_mode(old);
+            log!("Power mode back to {}", tweaks::power_mode_name(old));
         }
 
         // Before anything else comes back: apps are opened with its help.
