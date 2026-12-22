@@ -8,7 +8,14 @@ $cfgDir = "$env:APPDATA\PureFrame"; $dataDir = "$env:LOCALAPPDATA\PureFrame"; $l
 $dvr = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR'
 $script:failed = 0
 
+function Live([string] $text) {
+    if (-not $env:GH_TOKEN) { return }
+    $script:n++
+    $text = "$text"; if ($text.Length -gt 135) { $text = $text.Substring(0, 135) }
+    gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f "context=t$('{0:d3}' -f $script:n)" -f "description=$text" *> $null
+}
 function Check($what, [bool] $ok) {
+    Live "$(if ($ok) {'PASS'} else {'FAIL'}) $what"
     if ($ok) { Write-Host "PASS  $what" } else { Write-Host "::error::FAIL  $what"; $script:failed++ }
 }
 function WaitFor([scriptblock] $cond, [int] $seconds) {
@@ -70,6 +77,7 @@ New-Item -Force $pers | Out-Null
 Set-ItemProperty $pers EnableTransparency 1 -Type DWord
 
 try {
+    Live "start"
     Start-Process "$work\pffakeapp.exe"
     $pf = Start-Process $Exe -PassThru
     Check 'dashboard opens' (WaitFor { $null -ne (Window 'PureFrame') } 40)
@@ -84,7 +92,8 @@ try {
     Check 'settings window opens' ($null -ne $s)
     if ($s) { Click $s 'Cancel' | Out-Null }
 
-    $game = Start-Process "$work\pffakegame.exe" -PassThru
+    $game = Start-Process "$work\pffakegame.exe" -PassThru; Live 'game started'
+    1..12 | ForEach-Object { Start-Sleep -Milliseconds 700; $l = (Get-Content $log -Tail 3 -EA SilentlyContinue) -join ' | '; Live $l }
     Check 'app closes when the game starts' (WaitFor { -not (Get-Process pffakeapp -ErrorAction SilentlyContinue) } 40)
     Check 'boost finishes' (WaitFor { LogHas 'Freed about' } 60)
     Check 'game still running' (-not $game.HasExited)
