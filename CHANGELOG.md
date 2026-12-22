@@ -1,8 +1,11 @@
 # Changelog
 
-## 1.3.0 (2026-12-22)
+## 1.2.1 (2026-12-22)
 
-A bug-fix release. Every build now also runs the real app on a Windows machine, start to finish.
+Bug fixes and a new usage breakdown. Every build now also runs the real app on a Windows machine, start to finish.
+
+**New**
+- **Usage breakdown** window (button at the top, or click the CPU, Memory or Video memory card). It splits CPU, RAM or video memory by kind of program (game, launchers, Windows, browsers, apps to close and so on), then program by program, with what happens to each when a game starts and its share of the total. Windows' own kernel and driver memory, the graphics driver's reserved video memory and free space are shown as their own pieces, so the bar always adds up. It updates live.
 
 **Fixed**
 - Apps reopened after a game ran at below-normal priority, inherited from PureFrame. They come back at normal priority.
@@ -21,11 +24,6 @@ A bug-fix release. Every build now also runs the real app on a Windows machine, 
 **Removed**
 - Parental controls and Connected Devices are no longer on the list of services to stop. Parental controls should never have been there.
 - "Hide pop-up notifications": the switch it used isn't reliable, and Windows already turns on Do not disturb during games.
-
-## 1.2.1 (2026-12-21)
-
-**New**
-- **Usage breakdown** window (button at the top, or click the CPU, Memory or Video memory card). It splits CPU, RAM or video memory by kind of program (game, launchers, Windows, browsers, apps to close and so on), then program by program, with what happens to each when a game starts and its share of the total. Windows' own kernel and driver memory, the graphics driver's reserved video memory and free space are shown as their own pieces, so the bar always adds up. It updates live.
 
 ## 1.2.0 (2026-12-21)
 
