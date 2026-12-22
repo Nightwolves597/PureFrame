@@ -14,7 +14,7 @@ use windows_sys::Win32::Security::*;
 use windows_sys::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows_sys::Win32::System::ProcessStatus::K32EmptyWorkingSet;
 use windows_sys::Win32::System::Threading::*;
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetShellWindow, PostMessageW, SW_SHOWMINNOACTIVE, WM_CLOSE};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetShellWindow, PostMessageW, ShowWindowAsync, SW_SHOWMINNOACTIVE, WM_CLOSE};
 
 #[link(name = "ntdll")]
 unsafe extern "system" {
@@ -144,6 +144,11 @@ pub fn store_app_id(pid: u32) -> Option<String> {
     }
 }
 
+/// Puts a window on the taskbar without waiting for its app.
+pub fn minimize(w: &Window) {
+    unsafe { ShowWindowAsync(w.hwnd, SW_SHOWMINNOACTIVE) };
+}
+
 /// Asks windows to close, the same as clicking their X.
 pub fn ask_to_close(windows: &[Window]) {
     for w in windows {
@@ -155,7 +160,7 @@ pub fn ask_to_close(windows: &[Window]) {
 
 /// Starts an app again. Store apps go through the shell by app ID. When PureFrame runs as admin, apps are started
 /// with the normal user's rights (borrowed from Explorer), not as admin.
-pub fn reopen(app: &ClosedApp) -> bool {
+pub fn reopen(app: &ClosedApp, minimized: bool) -> bool {
     if let Some(id) = app.app_user_model_id.as_deref().filter(|i| !i.trim().is_empty()) {
         return run("explorer.exe", &format!("shell:AppsFolder\\{id}"));
     }
@@ -164,7 +169,7 @@ pub fn reopen(app: &ClosedApp) -> bool {
     if !Path::new(&exe).is_file() {
         return false;
     }
-    start(Some(&exe), &cmd, !app.had_window)
+    start(Some(&exe), &cmd, minimized || !app.had_window)
 }
 
 /// Runs a program without waiting for it.

@@ -84,6 +84,9 @@ foreach ($n in 'fakegame', 'fakeapp') {
     & $csc /nologo /target:winexe /out:"$work\pf$n.exe" /r:System.Windows.Forms.dll "$work\$n.cs"
 }
 Copy-Item "$work\pffakeapp.exe" "$work\pfkept.exe"
+$many = 1..3 | ForEach-Object { "pfmany$_" }
+foreach ($n in $many) { Copy-Item "$work\pffakeapp.exe" "$work\$n.exe" }
+Add-Type -Namespace Win -Name Api -MemberDefinition '[DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr h);'
 # One that asks before it closes, like an editor with unsaved work.
 Set-Content "$work\asks.cs" @'
 using System; using System.Windows.Forms;
@@ -136,6 +139,9 @@ try {
     Start-Sleep 5
     Check 'and is left open and awake' ([bool](Get-Process pfasks -ErrorAction SilentlyContinue))
     Stop-Process -Name pfasks -Force
+    foreach ($n in $many) { explorer.exe "$work\$n.exe" }
+    Check 'three more apps run' (WaitFor { @(Get-Process $many -ErrorAction SilentlyContinue).Count -eq 3 } 20)
+    Start-Sleep 4
 
     $game = Start-Process "$work\pffakegame.exe" -PassThru
     Check 'app closes when the game starts' (WaitFor { -not (Get-Process pffakeapp -ErrorAction SilentlyContinue) } 40)
@@ -149,9 +155,16 @@ try {
 
     $game.Kill()
     Check 'app comes back after the game' (WaitFor { Get-Process pffakeapp -ErrorAction SilentlyContinue } 90)
+    Start-Sleep 1; Shot '3-coming-back'
     $back = Get-Process pffakeapp -ErrorAction SilentlyContinue | Select-Object -First 1
     Check "app comes back at normal priority ($($back.PriorityClass))" ($back.PriorityClass -eq 'Normal')
-    Check 'restore finishes' (WaitFor { LogHas 'reopened' } 60)
+    Check 'restore finishes' (WaitFor { LogHas "Everything's back" } 90)
+    $came = @(Get-Process $many, pffakeapp -ErrorAction SilentlyContinue | Sort-Object StartTime)
+    $gaps = 1..($came.Count - 1) | ForEach-Object { ($came[$_].StartTime - $came[$_ - 1].StartTime).TotalSeconds }
+    Check "all four apps came back ($($came.Count))" ($came.Count -eq 4)
+    Check "one at a time (seconds between: $(($gaps | ForEach-Object { $_.ToString('n1') }) -join ', '))" (($gaps | Measure-Object -Minimum).Minimum -ge 1.4)
+    Check 'all minimized' (-not ($came | Where-Object { -not [Win.Api]::IsIconic($_.MainWindowHandle) }))
+    Stop-Process -Name $many -Force
     Check 'background recording back on' ((Get-ItemProperty $dvr).HistoricalCaptureEnabled -eq 1)
     Check 'transparency back on' ((Get-ItemProperty $pers).EnableTransparency -eq 1)
     Check 'session file cleaned up' (-not (Test-Path "$dataDir\session.json"))

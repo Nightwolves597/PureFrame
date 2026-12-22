@@ -44,6 +44,7 @@ pub enum Act {
     Go(Page),
     Boost,
     Restore,
+    SkipReopening,
     AutoStart,
     Admin,
     CloseNote,
@@ -366,14 +367,18 @@ impl View {
         let inner = r.inset(26.0, 22.0);
 
         let (closes, pauses) = [Action::Close, Action::Suspend].map(|a| s.rows.iter().filter(|r| r.action == a).count()).into();
-        let (head, sub, dot) = match &s.boost {
-            Some(b) => {
+        let (head, sub, dot) = match (&s.boost, &s.returning) {
+            (None, Some(p)) => {
+                let now = if p.now.is_empty() { String::new() } else { format!(" Opening {}.", trim_exe(&p.now)) };
+                ("Bringing your apps back".into(), format!("{} of {}.{now} One at a time, so your PC stays smooth.", p.opened, p.total), CYAN)
+            }
+            (Some(b), _) => {
                 let t = duration(b.since.elapsed().as_secs());
                 let n = if b.manual { "Boost is on".to_string() } else { format!("Boosting {}", trim_exe(&b.game)) };
                 (n, format!("{t} so far. {} closed, {} paused. It all comes back when {}.", b.closed, b.paused,
                     if b.manual { "you press Restore" } else { "you quit the game" }), CYAN)
             }
-            None => ("Ready for your next game".into(),
+            _ => ("Ready for your next game".into(),
                 match (closes, pauses) {
                     (0, 0) => "Nothing running that would get in its way.".into(),
                     (_, 0) => format!("When one starts, {}.", count(closes, "app closes", "apps close")),
@@ -383,6 +388,8 @@ impl View {
         };
         let left = if on {
             self.button(c, inner.right(), inner.y, "Restore everything", Act::Restore, true)
+        } else if s.returning.is_some() {
+            self.button(c, inner.right(), inner.y, "Skip the rest", Act::SkipReopening, false)
         } else {
             self.button(c, inner.right(), inner.y, "Boost now", Act::Boost, true)
         };

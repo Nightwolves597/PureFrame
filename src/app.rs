@@ -616,6 +616,7 @@ impl App {
             Act::Go(p) => self.go(p),
             Act::Boost => self.engine.send(Command::BoostNow),
             Act::Restore => self.engine.send(Command::Restore),
+            Act::SkipReopening => self.engine.send(Command::SkipReopening),
             Act::AutoStart => self.toggle_auto_start(later),
             Act::Admin => later.push(Later::RestartAsAdmin),
             Act::Close(name) => {

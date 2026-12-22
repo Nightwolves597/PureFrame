@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.1 (2026-12-22)
+
+**Fixed**
+- **Coming back from a game no longer floods your PC.** Every closed app used to reopen at almost the same moment. Now they come back one at a time, and the next one waits until the last has settled. They open minimized, so nothing covers your screen or takes over your keyboard. Windows services start after the apps.
+
+**New**
+- Home shows how far along it is, with a button to skip the rest. Starting another game pauses it until that one closes.
+- Settings: open apps minimized or not, and whether background and tray apps come back at all.
+
 ## 2.1.0 (2026-12-22)
 
 **New**

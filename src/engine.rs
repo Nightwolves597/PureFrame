@@ -5,7 +5,7 @@
 use crate::core::config::{Enforce, GamePriority, List, PowerMode};
 use crate::core::detect::{Detector, Game};
 use crate::core::plan::{build, Plan, Tree};
-use crate::core::session::{dedupe, should_reopen, ClosedApp, PriorityChange, ProcRef, Session};
+use crate::core::session::{reopen_order, ClosedApp, PriorityChange, ProcRef, Session};
 use crate::core::{bytes, known, Action, Category, Classifier, Config, Context, Foreground, Key, Proc};
 use crate::log;
 use crate::win::gpu::Gpu;
@@ -13,7 +13,7 @@ use crate::win::scan::{self, Scanner, Window};
 use crate::win::system::System;
 use crate::win::{control, now_filetime, tweaks, CONFIG_FILE, SESSION_FILE};
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::Threading::BELOW_NORMAL_PRIORITY_CLASS;
@@ -22,6 +22,8 @@ pub enum Command {
     SetConfig(Box<Config>),
     BoostNow,
     Restore,
+    /// Don't reopen the apps that are still waiting to come back.
+    SkipReopening,
     /// Close every copy of this program right now, game or not.
     CloseNow(String),
     /// The hotkey: restores if a boost is on, otherwise boosts for whatever app is in front.
@@ -89,6 +91,15 @@ pub struct Snapshot {
     pub vram_total: u64,
     pub vram_used: u64,
     pub boost: Option<Boost>,
+    pub returning: Option<Progress>,
+}
+
+/// Apps coming back after a game.
+#[derive(Clone, Debug)]
+pub struct Progress {
+    pub opened: usize,
+    pub total: usize,
+    pub now: String,
 }
 
 pub struct Engine {
@@ -125,6 +136,28 @@ const VISIBLE: Duration = Duration::from_secs(2);
 /// With no change in what's running, a full check still happens this often.
 const FULL_CHECK: Duration = Duration::from_secs(12);
 
+/// Between two apps coming back: at least this long, then until the PC has calmed down, but never longer than the last.
+const REOPEN_SHORTEST: Duration = Duration::from_millis(1500);
+const REOPEN_LONGEST: Duration = Duration::from_secs(10);
+const CALM_CPU: f64 = 35.0;
+/// How often it looks while apps are coming back.
+const REOPEN_STEP: Duration = Duration::from_millis(400);
+
+/// What's still to be put back after a game. Opening everything at once makes the PC crawl, so it goes one by one.
+struct Returning {
+    apps: VecDeque<ClosedApp>,
+    /// Started last: indexing and updates would only slow the apps down.
+    services: Vec<String>,
+    total: usize,
+    opened: usize,
+    resumed: usize,
+    /// The app that's opening now, and since when.
+    now: Option<(String, Instant)>,
+    /// Windows already put on the taskbar once. If you open one again, it stays open.
+    seen: HashSet<isize>,
+    load: System,
+}
+
 struct Worker {
     tell: Box<dyn Fn(Event) + Send>,
     cl: Classifier,
@@ -139,6 +172,7 @@ struct Worker {
     procs: Vec<Proc>,
     windows: Vec<Window>,
     session: Option<Session>,
+    returning: Option<Returning>,
     since: Instant,
     /// When the boost started, as a FILETIME, to compare with process start times.
     since_filetime: i64,
@@ -167,6 +201,7 @@ impl Worker {
             procs: vec![],
             windows: vec![],
             session: None,
+            returning: None,
             since: Instant::now(),
             since_filetime: 0,
             ignored: HashSet::new(),
@@ -184,18 +219,31 @@ impl Worker {
         self.scan(false);
         self.own_session = self.procs.iter().find(|p| p.pid == self.own_pid).map_or(1, |p| p.session);
         self.recover();
+        let mut next_look = Instant::now();
         loop {
-            self.tick();
+            if Instant::now() >= next_look {
+                self.tick();
+                next_look = Instant::now() + if self.visible { VISIBLE } else { IDLE };
+            }
+            let mut wait = next_look.saturating_duration_since(Instant::now());
+            if self.returning.is_some() {
+                self.reopen_step();
+                wait = wait.min(REOPEN_STEP);
+            }
             // Everything sent meanwhile is handled before the next look.
-            let mut next = rx.recv_timeout(if self.visible { VISIBLE } else { IDLE });
+            let mut next = rx.recv_timeout(wait);
             loop {
                 match next {
                     Ok(Command::Stop(done)) => {
                         self.end_boost("PureFrame is closing", true);
+                        self.reopen_rest_now();
                         let _ = done.send(());
                         return;
                     }
-                    Ok(c) => self.handle(c),
+                    Ok(c) => {
+                        self.handle(c);
+                        next_look = Instant::now();
+                    }
                     Err(RecvTimeoutError::Timeout) => break,
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
@@ -210,6 +258,7 @@ impl Worker {
             Command::SetConfig(cfg) => self.cl = Classifier::new(&cfg),
             Command::BoostNow => self.manual_boost(),
             Command::Restore => self.user_restore(),
+            Command::SkipReopening => self.skip_reopening(),
             Command::CloseNow(name) => self.close_now(&name),
             Command::Hotkey if self.session.is_some() => self.user_restore(),
             Command::Hotkey => {
@@ -233,6 +282,7 @@ impl Worker {
             Command::WindowsIsClosing(done) => {
                 self.detection_off_until = Some(Instant::now() + Duration::from_secs(60)); // in case it's cancelled
                 self.end_boost("Windows is shutting down", false);
+                self.skip_reopening();
                 let _ = done.send(());
             }
             Command::Stop(_) => {}
@@ -341,6 +391,13 @@ impl Worker {
             games: games.iter().map(|g| ProcRef { pid: g.key.0, start_time: g.key.1, name: g.name.clone() }).collect(),
             ..Default::default()
         });
+        // Another game while apps were still coming back: the rest waits until this one closes.
+        if let Some(r) = self.returning.take() {
+            self.with(|s| {
+                s.closed = r.apps.into();
+                s.stopped_services = r.services;
+            });
+        }
         self.since = Instant::now();
         self.since_filetime = now_filetime();
         self.game_gone = None;
@@ -767,41 +824,111 @@ impl Worker {
         if s.original_animations == Some(true) {
             tweaks::set_animations(true);
         }
-        if !s.stopped_services.is_empty() {
-            log!("Started {} again", count(tweaks::start_services(&s.stopped_services), "Windows service"));
-        }
         if let Some(old) = s.original_power_overlay.as_ref().filter(|_| s.power_changed) {
             tweaks::set_power_mode(old);
             log!("Power mode back to {}", tweaks::power_mode_name(old));
         }
 
-        let mut reopened = 0;
-        if reopen && self.cl.cfg.reopen_apps_after_game {
-            self.scan(false);
-            let running: HashSet<&str> = self.procs.iter().filter_map(|p| p.path_lower()).collect();
-            for app in dedupe(&s.closed).into_iter().filter(|a| should_reopen(a)) {
-                // Skipped if it already came back by itself.
-                if app.path.as_ref().is_some_and(|p| running.contains(p.to_lowercase().as_str())) {
-                    continue;
-                }
-                if control::reopen(app) {
-                    reopened += 1;
-                    std::thread::sleep(Duration::from_millis(200));
-                } else {
-                    log!("Couldn't reopen {}", app.name);
-                }
-            }
-        }
         self.game_gone = None;
         self.enforced.clear();
-        let _ = std::fs::remove_file(&*SESSION_FILE);
         (self.tell)(Event::Boost(None));
-        let msg = format!("Resumed {}, reopened {}.", count(resumed, "paused process"), count(reopened, "app"));
-        log!("{msg}");
+        let apps: VecDeque<ClosedApp> =
+            if reopen && self.cl.cfg.reopen_apps_after_game { reopen_order(&s.closed, self.cl.cfg.reopen_background_apps).into() } else { VecDeque::new() };
+        if apps.len() > 1 {
+            log!("Bringing {} back, one at a time", count(apps.len(), "app"));
+        }
+        let total = apps.len();
+        self.returning =
+            Some(Returning { apps, services: s.stopped_services, total, opened: 0, resumed, now: None, seen: HashSet::new(), load: System::default() });
+        self.save_returning();
+    }
+
+    /// One small step of bringing apps back: wait for the last one to settle, or open the next.
+    fn reopen_step(&mut self) {
+        let Some(mut r) = self.returning.take() else { return };
+        self.scan(false);
+        r.load.update();
+        if let Some((name, since)) = &r.now {
+            if self.cl.cfg.reopen_minimized {
+                for w in self.windows.iter().filter(|w| w.is_app && self.procs.iter().any(|p| p.pid == w.pid && p.name().eq_ignore_ascii_case(name))) {
+                    if r.seen.insert(w.hwnd as isize) {
+                        control::minimize(w);
+                    }
+                }
+            }
+            let t = since.elapsed();
+            if t < REOPEN_SHORTEST || (r.load.cpu > CALM_CPU && t < REOPEN_LONGEST) {
+                self.returning = Some(r);
+                return;
+            }
+            r.now = None;
+        }
+        while let Some(app) = r.apps.pop_front() {
+            if self.is_running(&app) {
+                continue; // it already came back by itself, or you opened it
+            }
+            if control::reopen(&app, self.cl.cfg.reopen_minimized) {
+                log!("Reopened {}", app.name);
+                r.opened += 1;
+                r.now = Some((app.name, Instant::now()));
+                self.returning = Some(r);
+                self.save_returning();
+                self.publish();
+                return;
+            }
+            log!("Couldn't reopen {}", app.name);
+        }
+        self.finish_returning(r);
+    }
+
+    fn is_running(&self, app: &ClosedApp) -> bool {
+        app.path.as_ref().is_some_and(|p| self.procs.iter().any(|x| x.path_lower() == Some(p.to_lowercase().as_str())))
+    }
+
+    fn finish_returning(&mut self, r: Returning) {
+        if !r.services.is_empty() {
+            log!("Started {} again", count(tweaks::start_services(&r.services), "Windows service"));
+        }
+        let _ = std::fs::remove_file(&*SESSION_FILE);
+        let msg = format!("Resumed {}, reopened {}.", count(r.resumed, "paused process"), count(r.opened, "app"));
+        log!("Everything's back. {msg}");
         if self.cl.cfg.show_notifications {
             (self.tell)(Event::Notify("Everything's back".into(), msg));
         }
+        self.publish();
         self.settle();
+    }
+
+    fn skip_reopening(&mut self) {
+        if let Some(r) = self.returning.take() {
+            if !r.apps.is_empty() {
+                log!("Left {} closed", count(r.apps.len(), "app"));
+            }
+            self.finish_returning(r);
+        }
+    }
+
+    /// PureFrame is closing, so there's no time to do it gently.
+    fn reopen_rest_now(&mut self) {
+        let Some(mut r) = self.returning.take() else { return };
+        self.scan(false);
+        for app in std::mem::take(&mut r.apps) {
+            if !self.is_running(&app) && control::reopen(&app, self.cl.cfg.reopen_minimized) {
+                r.opened += 1;
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
+        self.finish_returning(r);
+    }
+
+    /// If PureFrame dies halfway, the next start carries on from here.
+    fn save_returning(&self) {
+        if let Some(r) = &self.returning {
+            let s = Session { closed: r.apps.iter().cloned().collect(), stopped_services: r.services.clone(), ..Default::default() };
+            if let Err(e) = s.save(&SESSION_FILE) {
+                log!("Couldn't save what to put back later: {e}");
+            }
+        }
     }
 
     /// After a burst of work: hand the memory it took back to Windows.
@@ -897,6 +1024,11 @@ impl Worker {
                 paused: s.suspended.iter().map(|x| x.name.to_lowercase()).collect::<HashSet<_>>().len(),
                 ram_freed: s.ram_freed,
                 vram_freed: s.vram_freed,
+            }),
+            returning: self.returning.as_ref().filter(|r| r.total > 0).map(|r| Progress {
+                opened: r.opened,
+                total: r.total,
+                now: r.now.as_ref().map(|n| n.0.clone()).unwrap_or_default(),
             }),
         })));
     }

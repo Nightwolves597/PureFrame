@@ -43,7 +43,9 @@ pub static ITEMS: &[Item] = &[
     Toggle("Control centers", "Fans, RGB, audio, mouse and keyboard software. Off: custom fan curves and key bindings may stop.", |c| &mut c.keep_hardware_tools),
 
     Section("When the game closes"),
-    Toggle("Reopen what was closed", "Chrome, Edge, Brave and similar come back with their tabs.", |c| &mut c.reopen_apps_after_game),
+    Toggle("Reopen what was closed", "One at a time, so your PC stays smooth. Chrome, Edge, Brave and similar come back with their tabs.", |c| &mut c.reopen_apps_after_game),
+    Toggle("Open them minimized", "They wait on the taskbar instead of covering your screen.", |c| &mut c.reopen_minimized),
+    Toggle("Also reopen background and tray apps", "Off: they come back the next time you restart or open them.", |c| &mut c.reopen_background_apps),
     Number("Wait before bringing things back", "So a launcher handing over to the real game doesn't end the boost.", "s", 2, 120, 1, |c| &mut c.game_exit_grace_seconds),
 
     Section("Windows, while you play"),

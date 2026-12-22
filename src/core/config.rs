@@ -64,6 +64,10 @@ pub struct Config {
     pub force_close_stubborn_apps: bool,
     pub close_timeout_seconds: i32,
     pub reopen_apps_after_game: bool,
+    /// Also reopen what had no window: tray apps, sync tools and other background programs.
+    pub reopen_background_apps: bool,
+    /// Reopened apps start on the taskbar instead of on top of everything.
+    pub reopen_minimized: bool,
     pub trim_paused_apps_memory: bool,
     pub enforce: Enforce,
     /// Close editors, Office and other browsers too (like clicking X). Anything that asks to save is paused instead.
@@ -122,6 +126,8 @@ impl Default for Config {
             force_close_stubborn_apps: false,
             close_timeout_seconds: 6,
             reopen_apps_after_game: true,
+            reopen_background_apps: true,
+            reopen_minimized: true,
             trim_paused_apps_memory: true,
             enforce: Enforce::BackgroundOnly,
             close_work_apps: true,

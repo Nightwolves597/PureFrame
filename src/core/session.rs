@@ -119,6 +119,13 @@ pub fn reopen_command(a: &ClosedApp) -> String {
     cmd
 }
 
+/// What to bring back, in order: apps you were using first, background ones after. Each only once.
+pub fn reopen_order(apps: &[ClosedApp], background_too: bool) -> Vec<ClosedApp> {
+    let mut list: Vec<ClosedApp> = dedupe(apps).into_iter().filter(|a| should_reopen(a) && (a.had_window || background_too)).cloned().collect();
+    list.sort_by_key(|a| !a.had_window); // keeps the order within both halves
+    list
+}
+
 /// One entry per app: if the same app was closed twice (it restarted itself), reopen it once.
 pub fn dedupe(apps: &[ClosedApp]) -> Vec<&ClosedApp> {
     let mut seen = HashSet::new();
@@ -176,6 +183,15 @@ mod tests {
     #[test]
     fn same_app_closed_twice_is_reopened_once() {
         assert_eq!(dedupe(&[app("onedrive.exe"), app("OneDrive.exe")]).len(), 1);
+    }
+
+    #[test]
+    fn apps_with_a_window_come_back_first() {
+        let shown = |n: &str| ClosedApp { had_window: true, ..app(n) };
+        let all = [app("tray.exe"), shown("chrome.exe"), app("GoogleUpdate.exe"), shown("code.exe"), app("sync.exe")];
+        let names = |l: Vec<ClosedApp>| l.into_iter().map(|a| a.name).collect::<Vec<_>>();
+        assert_eq!(names(reopen_order(&all, true)), ["chrome.exe", "code.exe", "tray.exe", "sync.exe"]);
+        assert_eq!(names(reopen_order(&all, false)), ["chrome.exe", "code.exe"]);
     }
 
     #[test]
