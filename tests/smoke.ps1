@@ -1,8 +1,10 @@
 # Runs the real PureFrame.exe on a real Windows machine (GitHub's), start to finish:
-# open -> fake game starts -> apps close -> game ends -> everything is back. Also "Restart as admin" handover.
-param([Parameter(Mandatory)] [string] $Exe, [string] $Out = 'smoke')
+# open -> fake game starts -> apps close -> game ends -> everything is back. Then sign-in, "Restart as admin", and
+# opening it over version 1 in the middle of a game. Also measures what it costs while it's just watching.
+param([Parameter(Mandatory)] [string] $Exe, [string] $Old, [string] $Out = 'smoke')
 $ErrorActionPreference = 'Stop'
 $Exe = (Resolve-Path $Exe).Path
+if ($Old) { $Old = (Resolve-Path $Old).Path }
 $Out = (New-Item -ItemType Directory -Force $Out).FullName
 $cfgDir = "$env:APPDATA\PureFrame"; $dataDir = "$env:LOCALAPPDATA\PureFrame"; $log = "$dataDir\pureframe.log"
 $dvr = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR'
@@ -26,14 +28,27 @@ function Window([string] $title) {
     if (-not $w) { $w = $root.FindFirst('Descendants', $c) }
     $w
 }
+# Presses something the way a screen reader does, which also proves screen readers can.
 function Click($window, [string] $button) {
     $c = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), $button
-    $b = $window.FindFirst('Descendants', $c)
-    if (-not $b) { return $false }
-    # Invoke blocks while a dialog is open, so it's sent from a separate process.
-    $h = $b.Current.NativeWindowHandle
-    Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);' -ErrorAction SilentlyContinue
-    [W.U]::PostMessage([IntPtr] $h, 0xF5, 0, 0)
+    if (-not (WaitFor { $script:hit = $window.FindFirst('Descendants', $c); $null -ne $script:hit } 10)) { return $false }
+    foreach ($kind in [Windows.Automation.InvokePattern], [Windows.Automation.TogglePattern], [Windows.Automation.SelectionItemPattern]) {
+        $p = $null
+        if (-not $script:hit.TryGetCurrentPattern($kind::Pattern, [ref] $p)) { continue }
+        if ($p -is [Windows.Automation.InvokePattern]) { $p.Invoke() } elseif ($p -is [Windows.Automation.TogglePattern]) { $p.Toggle() } else { $p.Select() }
+        return $true
+    }
+    $false
+}
+# What a copy costs while hidden and just watching: private RAM, like Task Manager shows, and CPU time.
+function Cost([string] $what, $process) {
+    Start-Sleep 20 # let it settle after starting
+    $process.Refresh(); $before = $process.TotalProcessorTime.TotalMilliseconds
+    Start-Sleep 40
+    $process.Refresh(); $cpu = ($process.TotalProcessorTime.TotalMilliseconds - $before) / 40
+    $ram = (Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess=$($process.Id)").WorkingSetPrivate / 1MB
+    Write-Host ("COST  {0}: {1:n1} MB RAM, {2:n2} ms CPU per second" -f $what, $ram, $cpu)
+    [pscustomobject]@{ Ram = $ram; Cpu = $cpu }
 }
 function Shot([string] $name) {
     try {
@@ -57,7 +72,7 @@ foreach ($n in 'fakegame', 'fakeapp') {
     & $csc /nologo /target:winexe /out:"$work\pf$n.exe" /r:System.Windows.Forms.dll "$work\$n.cs"
 }
 
-# A version 1 config: the window must still open (that default used to hide it).
+# A settings file from an early version 1: the window must still open (that default used to hide it).
 New-Item -ItemType Directory -Force $cfgDir | Out-Null
 # Everything already running belongs to the test machine (its agent is a "background app" too), so it's kept.
 $keep = @(Get-CimInstance Win32_Process | ForEach-Object { $_.Name.ToLower() } | Sort-Object -Unique) + 'pwsh.exe', 'conhost.exe', 'openconsole.exe'
@@ -80,20 +95,15 @@ try {
     Check 'stand-in app runs' (WaitFor { Get-Process pffakeapp -ErrorAction SilentlyContinue } 20)
     $pf = Start-Process $Exe -PassThru
     Check 'dashboard opens' (WaitFor { $null -ne (Window 'PureFrame') } 40)
-    Check 'asks about automatic start' (WaitFor { $null -ne (Window 'PureFrame: automatic start') } 15)
-    Shot '0-question'
-    Click (Window 'PureFrame: automatic start') 'Yes' | Out-Null
-    Check 'automatic start is set up' (WaitFor { (TaskExe) -eq $Exe } 20)
-    Start-Sleep 6; Shot '1-dashboard'
-    Check 'breakdown button works' (Click (Window 'PureFrame') 'Usage breakdown')
-    Check 'breakdown window opens' (WaitFor { $null -ne (Window 'PureFrame - usage breakdown') } 15)
-    Start-Sleep 5; Shot '2-breakdown'
-    $b = Window 'PureFrame - usage breakdown'
-    if ($b) { Click $b 'CPU' | Out-Null; Start-Sleep 3; Shot '3-breakdown-cpu'; $b.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close() }
-    Click (Window 'PureFrame') 'Settings' | Out-Null; Start-Sleep 3; Shot '4-settings'
-    $s = Window 'PureFrame settings'
-    Check 'settings window opens' ($null -ne $s)
-    if ($s) { Click $s 'Cancel' | Out-Null }
+    Check 'automatic start is on by itself' (WaitFor { (TaskExe) -eq $Exe } 20)
+    Start-Sleep 5; Shot '1-home'
+    $w = Window 'PureFrame'
+    Check 'turning automatic start off works' ((Click $w 'Start with Windows') -and (WaitFor { -not (TaskExe) } 15))
+    Check 'and on again' ((Click $w 'Start with Windows') -and (WaitFor { (TaskExe) -eq $Exe } 15))
+    foreach ($p in 'Usage', 'Your lists', 'Settings', 'Activity') { Check "$p page opens" (Click $w $p); Start-Sleep 2; Shot "2-$($p.ToLower().Replace(' ', '-'))" }
+    Click $w 'Settings' | Out-Null
+    Check 'a setting can be changed' ((Click $w 'Voice chat') -and (WaitFor { (Get-Content -Raw "$cfgDir\config.json" | ConvertFrom-Json).KeepVoiceChat } 10))
+    Click $w 'Home' | Out-Null
 
     $game = Start-Process "$work\pffakegame.exe" -PassThru
     Check 'app closes when the game starts' (WaitFor { -not (Get-Process pffakeapp -ErrorAction SilentlyContinue) } 40)
@@ -103,7 +113,7 @@ try {
     Check 'background recording paused' ((Get-ItemProperty $dvr).HistoricalCaptureEnabled -eq 0)
     Check 'manual clips untouched' ((Get-ItemProperty $dvr).AppCaptureEnabled -eq 1)
     Check 'transparency off' ((Get-ItemProperty $pers).EnableTransparency -eq 0)
-    Start-Sleep 4; Shot '5-boosting'
+    Start-Sleep 4; Shot '3-boosting'
 
     $game.Kill()
     Check 'app comes back after the game' (WaitFor { Get-Process pffakeapp -ErrorAction SilentlyContinue } 90)
@@ -113,6 +123,15 @@ try {
     Check 'background recording back on' ((Get-ItemProperty $dvr).HistoricalCaptureEnabled -eq 1)
     Check 'transparency back on' ((Get-ItemProperty $pers).EnableTransparency -eq 1)
     Check 'session file cleaned up' (-not (Test-Path "$dataDir\session.json"))
+
+    # The X closes the window, not the app.
+    $w = Window 'PureFrame'
+    $w.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
+    Start-Sleep 3; $pf.Refresh()
+    Check 'closing the window keeps it watching' (-not $pf.HasExited -and $null -eq (Window 'PureFrame'))
+    $second = Start-Process $Exe -PassThru
+    Check 'opening it again quits the second copy' (WaitFor { $second.HasExited } 30)
+    Check 'and shows the first one' (WaitFor { $null -ne (Window 'PureFrame') } 20)
 
     # The handover behind "Restart as admin": the new copy waits for the old one, then shows its window.
     # Both kinds of sign-in entry are left pointing at an older download, which the new copy should correct.
@@ -125,8 +144,6 @@ try {
     Check 'new copy opens its window' (WaitFor { $next.Refresh(); $next.MainWindowTitle -eq 'PureFrame' } 40)
     Check 'sign-in task follows the new copy' ((TaskExe) -eq $Exe)
     Check 'startup entry follows the new copy' ((Get-ItemProperty $run).PureFrame -eq "`"$Exe`" --tray")
-    $second = Start-Process $Exe -PassThru
-    Check 'a second copy hands over and quits' (WaitFor { $second.HasExited } 30)
 
     # Sign-in: run the task Windows would run, then just start a game without touching PureFrame.
     $next.Kill(); $next.WaitForExit()
@@ -141,7 +158,36 @@ try {
     Start-Sleep 5
     $game.Kill()
     Check 'app comes back again' (WaitFor { Get-Process pffakeapp -ErrorAction SilentlyContinue } 90)
-    Check 'no errors in the log' (-not (Select-String -Path $log -Pattern 'Error:|UI error|Fatal error|While exiting' -Quiet))
+
+    # Without admin rights: the normal startup entry instead of a task.
+    $auto.Kill(); $auto.WaitForExit()
+    Unregister-ScheduledTask PureFrame -Confirm:$false
+    Remove-ItemProperty $run PureFrame -ErrorAction SilentlyContinue
+    $c = Get-Content -Raw "$cfgDir\config.json" | ConvertFrom-Json; $c.AskedAutoStart = $false; $c | ConvertTo-Json | Set-Content "$cfgDir\config.json"
+    runas.exe /trustlevel:0x20000 "`"$Exe`"" | Out-Null
+    if (WaitFor { Get-Process PureFrame* -ErrorAction SilentlyContinue } 15) {
+        Check 'without admin, automatic start uses the startup entry' (WaitFor { (Get-ItemProperty $run -ErrorAction SilentlyContinue).PureFrame -eq "`"$Exe`" --tray" } 20)
+        Start-Sleep 4; Shot '4-not-admin'
+        Get-Process PureFrame* | Stop-Process -Force; Start-Sleep 2
+    } else { Write-Host 'SKIP  this machine cannot start a copy without admin rights' }
+
+    if ($Old) {
+        # Version 1 in the middle of a game, then this version is opened over it.
+        $v1 = Start-Process $Old -ArgumentList '--tray' -PassThru
+        $a = Cost 'version 1.2.2' $v1
+        $game = Start-Process "$work\pffakegame.exe" -PassThru
+        Check 'version 1 boosts' (WaitFor { (Test-Path "$dataDir\session.json") -and -not (Get-Process pffakeapp -ErrorAction SilentlyContinue) } 60)
+        Start-Sleep 6
+        $game.Kill()
+        $v2 = Start-Process $Exe -ArgumentList '--tray' -PassThru
+        Check 'this version replaces it' (WaitFor { $v1.HasExited -and -not $v2.HasExited } 40)
+        Check 'and puts back what version 1 closed' (WaitFor { Get-Process pffakeapp -ErrorAction SilentlyContinue } 40)
+        Check 'transparency back on' (WaitFor { (Get-ItemProperty $pers).EnableTransparency -eq 1 } 10)
+        $b = Cost 'this version' $v2
+        Check 'uses less RAM than version 1' ($b.Ram -lt $a.Ram / 4)
+        Check 'uses less CPU than version 1' ($b.Cpu -lt $a.Cpu)
+    }
+    Check 'no errors in the log' (-not (Select-String -Path $log -Pattern 'Error:|UI error|Fatal error|While exiting|Couldn''t' -Quiet))
 }
 catch { Write-Host "::error::Test script stopped: $_ $($_.ScriptStackTrace)"; throw }
 finally {

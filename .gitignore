@@ -1,11 +1,2 @@
-bin/
-obj/
-out/
-publish/
-*.user
-*.suo
-.vs/
-.vscode/
-.idea/
-TestResults/
-*.zip
+/target
+/smoke

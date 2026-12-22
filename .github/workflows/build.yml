@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: "Publish a GitHub release (tag v<version from the project file>) with the downloads"
+        description: "Publish a GitHub release (tag v<version from Cargo.toml>) with the downloads"
         type: boolean
         default: false
 
@@ -23,12 +23,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/cache@v4
         with:
-          dotnet-version: 8.0.x
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-${{ hashFiles('Cargo.lock') }}
 
       - name: Test
-        run: dotnet test tests/PureFrame.Core.Tests -c Release
+        run: cargo test --locked
+
+      - name: Clippy
+        run: cargo clippy --locked -- -D warnings
 
       - name: Version
         id: version
@@ -36,23 +42,24 @@ jobs:
         run: |
           if ($env:GITHUB_REF_TYPE -eq 'tag') { $v = $env:GITHUB_REF_NAME.TrimStart('v') }
           else {
-            $base = ([xml](Get-Content src/PureFrame/PureFrame.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+            $base = [regex]::Match((Get-Content -Raw Cargo.toml), '(?m)^version = "(.+?)"').Groups[1].Value
             $v = if ('${{ inputs.release }}' -eq 'true') { $base } else { "$base-dev" }
           }
           "value=$v" >> $env:GITHUB_OUTPUT
 
-      - name: Publish
+      - name: Build
         shell: pwsh
         run: |
-          foreach ($rid in 'win-x64', 'win-arm64') {
-            dotnet publish src/PureFrame -c Release -r $rid --self-contained `
-              -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-              -p:EnableCompressionInSingleFile=true -p:Version=${{ steps.version.outputs.value }} `
-              -o "out/$rid"
-            Copy-Item "out/$rid/PureFrame.exe" "PureFrame-${{ steps.version.outputs.value }}-$rid.exe"
-            Copy-Item README.md, LICENSE, CHANGELOG.md "out/$rid/"
-            Compress-Archive -Path "out/$rid/*" -DestinationPath "PureFrame-${{ steps.version.outputs.value }}-$rid.zip" -Force
+          rustup target add aarch64-pc-windows-msvc
+          $name = "PureFrame-${{ steps.version.outputs.value }}"
+          foreach ($t in @{ arch = 'x86_64'; rid = 'win-x64' }, @{ arch = 'aarch64'; rid = 'win-arm64' }) {
+            cargo build --release --locked --target "$($t.arch)-pc-windows-msvc"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $exe = "target/$($t.arch)-pc-windows-msvc/release/PureFrame.exe"
+            Copy-Item $exe "$name-$($t.rid).exe"
+            Compress-Archive -Path $exe, README.md, LICENSE, CHANGELOG.md -DestinationPath "$name-$($t.rid).zip" -Force
           }
+          Get-Item PureFrame-*.exe | Format-Table Name, Length
 
       - uses: actions/upload-artifact@v4
         with:
@@ -65,17 +72,21 @@ jobs:
   smoke:
     needs: build
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: PureFrame
       - name: Run the app
-        timeout-minutes: 8
+        timeout-minutes: 12
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          ./tests/smoke.ps1 -Exe (Get-Item PureFrame-*-win-x64.exe).FullName -Out smoke
+          New-Item -ItemType Directory old | Out-Null
+          gh release download v1.2.2 -p '*win-x64.exe' -O old/PureFrame-1.2.2-win-x64.exe
+          ./tests/smoke.ps1 -Old old/PureFrame-1.2.2-win-x64.exe -Exe (Get-Item PureFrame-*-win-x64.exe).FullName -Out smoke
       - uses: actions/upload-artifact@v4
         if: always()
         with:

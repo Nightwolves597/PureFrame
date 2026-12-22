@@ -1,0 +1,239 @@
+//! Windows settings and services changed during a game. Each change remembers the old value and is put back after.
+
+use super::control::ELEVATED;
+use super::reg::{Key, MACHINE, USER};
+use super::{optional_fn, wide};
+use crate::core::session::{exe_from_command, RegistryChange};
+use crate::log;
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
+use windows_sys::Win32::System::Services::*;
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+// ------------------------------------------------------------------ services
+
+/// Windows services a game never needs, and what they do in plain words. Anything to do with audio, network,
+/// Bluetooth, input, the display, Xbox sign-in or anti-cheat is never here, and neither is anything someone else may
+/// rely on, like parental controls.
+const SERVICES: &[(&str, &str)] = &[
+    ("SysMain", "SysMain (preloading apps into RAM)"),
+    ("WSearch", "Windows Search indexing"),
+    ("DiagTrack", "Telemetry"),
+    ("dmwappushservice", "Telemetry push"),
+    ("DoSvc", "Delivery Optimization (sharing updates with other PCs)"),
+    ("wuauserv", "Windows Update"),
+    ("UsoSvc", "Update Orchestrator"),
+    ("BITS", "Background downloads"),
+    ("WerSvc", "Error reporting"),
+    ("PcaSvc", "Program Compatibility Assistant"),
+    ("MapsBroker", "Offline maps downloads"),
+    ("Spooler", "Printing"),
+    ("Fax", "Fax"),
+    ("TrkWks", "Shortcut link tracking"),
+    ("WMPNetworkSvc", "Media sharing"),
+    ("RetailDemo", "Store demo mode"),
+    ("wisvc", "Windows Insider"),
+    ("SSDPSRV", "Network device discovery"),
+    ("PhoneSvc", "Phone service"),
+    ("edgeupdate", "Edge updater"),
+    ("edgeupdatem", "Edge updater"),
+    ("MicrosoftEdgeElevationService", "Edge helper"),
+    ("gupdate", "Google updater"),
+    ("gupdatem", "Google updater"),
+    ("PrintNotify", "Printer notifications"),
+    ("DusmSvc", "Data usage tracking"),
+    ("lfsvc", "Location service"),
+    ("WalletService", "Wallet"),
+    ("diagnosticshub.standardcollector.service", "Diagnostics collector"),
+    ("SharedRealitySvc", "Spatial data (mixed reality)"),
+    ("ClickToRunSvc", "Office updates"),
+    ("AdobeARMservice", "Adobe updater"),
+    ("AGMService", "Adobe licensing check"),
+    ("AGSService", "Adobe licensing check"),
+];
+
+struct Sc(SC_HANDLE);
+impl Drop for Sc {
+    fn drop(&mut self) {
+        unsafe { CloseServiceHandle(self.0) };
+    }
+}
+impl Sc {
+    fn manager() -> Option<Sc> {
+        let h = unsafe { OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT) };
+        (!h.is_null()).then_some(Sc(h))
+    }
+    fn open(&self, name: &str, access: u32) -> Option<Sc> {
+        let h = unsafe { OpenServiceW(self.0, wide(name).as_ptr(), access | SERVICE_QUERY_STATUS) };
+        (!h.is_null()).then_some(Sc(h))
+    }
+    fn status(&self) -> SERVICE_STATUS {
+        let mut s = unsafe { std::mem::zeroed() };
+        unsafe { QueryServiceStatus(self.0, &mut s) };
+        s
+    }
+    fn others_need_it(&self) -> bool {
+        let (mut need, mut n) = (0, 0);
+        // Asking with no room succeeds only when there's nothing to list.
+        unsafe { EnumDependentServicesW(self.0, SERVICE_ACTIVE, std::ptr::null_mut(), 0, &mut need, &mut n) == 0 }
+    }
+}
+
+/// Stops what's running from the list above plus the services behind exes on your close list. Reports each one the
+/// moment it's stopped, so a crash halfway can still be undone.
+pub fn stop_services(close_list: &[String], mut stopped: impl FnMut(&str)) {
+    let Some(m) = Sc::manager().filter(|_| *ELEVATED) else { return };
+    let own = services_of(close_list).into_iter().filter(|n| !SERVICES.iter().any(|s| s.0.eq_ignore_ascii_case(n)));
+    let own = own.map(|n| (n.clone(), format!("{n} (from your close list)")));
+    for (name, what) in SERVICES.iter().map(|s| (s.0.to_string(), s.1.to_string())).chain(own) {
+        // Not installed, or Windows protects it.
+        let Some(s) = m.open(&name, SERVICE_STOP | SERVICE_ENUMERATE_DEPENDENTS) else { continue };
+        let st = s.status();
+        if st.dwCurrentState != SERVICE_RUNNING || st.dwControlsAccepted & SERVICE_ACCEPT_STOP == 0 || s.others_need_it() {
+            continue;
+        }
+        let mut st = st;
+        if unsafe { ControlService(s.0, SERVICE_CONTROL_STOP, &mut st) } != 0 {
+            stopped(&name);
+            log!("Stopped service: {what}");
+        }
+    }
+}
+
+pub fn start_services(names: &[String]) -> usize {
+    let Some(m) = Sc::manager() else { return 0 };
+    names
+        .iter()
+        .filter(|name| {
+            let Some(s) = m.open(name, SERVICE_START) else {
+                log!("Couldn't start {name} again. Restarting the PC brings it back.");
+                return false;
+            };
+            let end = Instant::now() + Duration::from_secs(4);
+            while s.status().dwCurrentState == SERVICE_STOP_PENDING && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            s.status().dwCurrentState == SERVICE_STOPPED && unsafe { StartServiceW(s.0, 0, std::ptr::null()) } != 0
+        })
+        .count()
+}
+
+/// Services running in their own process whose exe is one of these names.
+fn services_of(exes: &[String]) -> Vec<String> {
+    let base = r"SYSTEM\CurrentControlSet\Services";
+    let Some(k) = Key::read(MACHINE, base).filter(|_| !exes.is_empty()) else { return vec![] };
+    let mut names = k.subkeys();
+    names.retain(|s| {
+        let image = Key::read(MACHINE, &format!(r"{base}\{s}")).and_then(|k| k.string("ImagePath")).unwrap_or_default();
+        let exe = exe_from_command(&image).unwrap_or("").rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+        exe != "svchost.exe" && exes.contains(&exe)
+    });
+    names
+}
+
+// ------------------------------------------------------------------ small per-user settings
+
+const GAME_DVR: &str = r"Software\Microsoft\Windows\CurrentVersion\GameDVR";
+const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+
+/// Game Bar's "record what happened" keeps a rolling video buffer encoded on the GPU. Only that is paused: recording
+/// or taking a clip yourself (Win+Alt+R) keeps working. Returns what to undo.
+pub fn pause_recording() -> Option<RegistryChange> {
+    let name = "HistoricalCaptureEnabled";
+    let k = Key::write(USER, GAME_DVR)?;
+    let old = k.number(name).filter(|v| *v != 0)?;
+    k.set_number(name, 0).then(|| RegistryChange { path: GAME_DVR.into(), name: name.into(), original: Some(old) })
+}
+
+pub fn undo(c: &RegistryChange) {
+    let Some(k) = Key::write(USER, &c.path) else { return };
+    match c.original {
+        Some(v) => drop(k.set_number(&c.name, v)),
+        None => k.delete(&c.name),
+    }
+}
+
+/// Turns see-through effects off. Returns the old value if that changed anything.
+pub fn transparency_off() -> Option<i32> {
+    let old = Key::read(USER, PERSONALIZE)?.number("EnableTransparency").filter(|v| *v != 0)?;
+    set_transparency(0).then_some(old)
+}
+
+pub fn set_transparency(v: i32) -> bool {
+    let ok = Key::write(USER, PERSONALIZE).is_some_and(|k| k.set_number("EnableTransparency", v));
+    let (what, mut r) = (wide("ImmersiveColorSet"), 0);
+    unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, what.as_ptr() as isize, SMTO_ABORTIFHUNG, 1000, &mut r) };
+    ok
+}
+
+/// Turns window animations off. True if they were on.
+pub fn animations_off() -> bool {
+    let mut on = 0i32;
+    unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) != 0 && on != 0 && set_animations(false) }
+}
+
+pub fn set_animations(on: bool) -> bool {
+    unsafe { SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, on as usize as *mut _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) != 0 }
+}
+
+// ------------------------------------------------------------------ power mode (Settings > System > Power)
+
+pub const BEST_PERFORMANCE: &str = "ded574b5-45a0-4f42-8737-46345c09c238";
+
+type Guid = windows_sys::core::GUID;
+
+pub fn power_mode() -> Option<String> {
+    let f = optional_fn("powrprof.dll", c"PowerGetActualOverlayScheme")?;
+    let f: extern "system" fn(*mut Guid) -> u32 = unsafe { std::mem::transmute(f) };
+    let mut g = Guid::from_u128(0);
+    let d = |g: &Guid| {
+        let e = g.data4;
+        let tail = e[2..].iter().map(|b| format!("{b:02x}")).collect::<String>();
+        format!("{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{tail}", g.data1, g.data2, g.data3, e[0], e[1])
+    };
+    (f(&mut g) == 0).then(|| d(&g))
+}
+
+pub fn set_power_mode(id: &str) -> bool {
+    let Some(f) = optional_fn("powrprof.dll", c"PowerSetActiveOverlayScheme") else { return false };
+    let Ok(n) = u128::from_str_radix(&id.replace('-', ""), 16) else { return false };
+    let g = Guid::from_u128(n);
+    // A 16-byte struct is passed by address on 64-bit Windows for x64, and in registers on ARM: let the compiler decide.
+    let f: extern "system" fn(Guid) -> u32 = unsafe { std::mem::transmute(f) };
+    f(g) == 0
+}
+
+pub fn power_mode_name(id: &str) -> &str {
+    match id {
+        BEST_PERFORMANCE => "Best performance",
+        "3af9b8d9-7c97-431d-ad78-34a8bfea439f" => "Better performance",
+        "961cc777-2547-4f9d-8174-7d86181b8a7a" => "Best power efficiency",
+        "00000000-0000-0000-0000-000000000000" => "Balanced",
+        other => other,
+    }
+}
+
+// ------------------------------------------------------------------ games Windows knows about
+
+/// Exe paths (lower case) Windows has recorded as games, used by Game Mode and Game Bar.
+#[derive(Default)]
+pub struct WindowsGames {
+    paths: HashSet<String>,
+    read: Option<Instant>,
+}
+
+impl WindowsGames {
+    pub fn get(&mut self) -> &HashSet<String> {
+        if self.read.is_none_or(|t| t.elapsed() > Duration::from_secs(120)) {
+            self.read = Some(Instant::now());
+            let base = r"System\GameConfigStore\Children";
+            let keys = Key::read(USER, base).map(|k| k.subkeys()).unwrap_or_default();
+            self.paths = keys
+                .iter()
+                .filter_map(|s| Some(Key::read(USER, &format!(r"{base}\{s}"))?.string("MatchedExeFullPath")?.to_lowercase()))
+                .filter(|p| p.ends_with(".exe"))
+                .collect();
+        }
+        &self.paths
+    }
+}
