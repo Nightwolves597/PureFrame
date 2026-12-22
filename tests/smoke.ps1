@@ -43,12 +43,14 @@ function Click($window, [string] $button) {
 # Rows further down the list only exist while they're on screen, so this scrolls to them.
 function ClickRow($window, [string] $button) {
     $c = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), $button
-    (New-Object -ComObject WScript.Shell).AppActivate($pf.Id) | Out-Null
-    [System.Windows.Forms.SendKeys]::SendWait('{HOME}')
+    # A program that was just opened may still be grabbing the keyboard, so make sure PureFrame has it each time.
+    $shell = New-Object -ComObject WScript.Shell
+    function Keys([string] $k) { $shell.AppActivate($pf.Id) | Out-Null; Start-Sleep -Milliseconds 200; [System.Windows.Forms.SendKeys]::SendWait($k) }
+    Keys '{HOME}'
     foreach ($i in 1..15) {
         Start-Sleep -Milliseconds 700
         if ($window.FindFirst('Descendants', $c)) { return Click $window $button }
-        [System.Windows.Forms.SendKeys]::SendWait('{PGDN}')
+        Keys $(if ($i -eq 8) { '{HOME}' } else { '{PGDN}' })
     }
     $false
 }
@@ -100,7 +102,7 @@ static class P { [STAThread] static void Main() { var f = new Form { Text = "pf 
 New-Item -ItemType Directory -Force $cfgDir | Out-Null
 # Everything already running belongs to the test machine (its agent is a "background app" too), so it's kept.
 $keep = @(Get-CimInstance Win32_Process | ForEach-Object { $_.Name.ToLower() } | Sort-Object -Unique) + 'pwsh.exe', 'conhost.exe', 'openconsole.exe'
-@{ ConfigVersion = 1; StartMinimized = $true; StopWindowsServices = $false; AlwaysKeep = $keep; Games = @('pffakegame.exe'); GameExitGraceSeconds = 3 } | ConvertTo-Json | Set-Content "$cfgDir\config.json"
+@{ ConfigVersion = 1; StartMinimized = $true; StopWindowsServices = $false; AlwaysKeep = @($keep) + 'pfkept.exe'; Games = @('pffakegame.exe'); GameExitGraceSeconds = 3 } | ConvertTo-Json | Set-Content "$cfgDir\config.json"
 New-Item -Force $dvr | Out-Null
 Set-ItemProperty $dvr HistoricalCaptureEnabled 1 -Type DWord
 Set-ItemProperty $dvr AppCaptureEnabled 1 -Type DWord
@@ -159,7 +161,7 @@ try {
     $back = Get-Process pffakeapp -ErrorAction SilentlyContinue | Select-Object -First 1
     Check "app comes back at normal priority ($($back.PriorityClass))" ($back.PriorityClass -eq 'Normal')
     Check 'restore finishes' (WaitFor { LogHas "Everything's back" } 90)
-    $came = @(Get-Process $many, pffakeapp -ErrorAction SilentlyContinue | Sort-Object StartTime)
+    $came = @(Get-Process ($many + 'pffakeapp') -ErrorAction SilentlyContinue | Sort-Object StartTime)
     $gaps = 1..($came.Count - 1) | ForEach-Object { ($came[$_].StartTime - $came[$_ - 1].StartTime).TotalSeconds }
     Check "all four apps came back ($($came.Count))" ($came.Count -eq 4)
     Check "one at a time (seconds between: $(($gaps | ForEach-Object { $_.ToString('n1') }) -join ', '))" (($gaps | Measure-Object -Minimum).Minimum -ge 1.4)
