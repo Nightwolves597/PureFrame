@@ -78,14 +78,19 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: PureFrame
+      # Kept between runs, so testing doesn't inflate the release's download count.
+      - uses: actions/cache@v4
+        with:
+          path: old
+          key: pureframe-1.2.2-x64
       - name: Run the app
         timeout-minutes: 12
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          New-Item -ItemType Directory old | Out-Null
-          gh release download v1.2.2 -p '*win-x64.exe' -O old/PureFrame-1.2.2-win-x64.exe
+          New-Item -ItemType Directory -Force old | Out-Null
+          if (-not (Test-Path old/*.exe)) { gh release download v1.2.2 -p '*win-x64.exe' -O old/PureFrame-1.2.2-win-x64.exe }
           ./tests/smoke.ps1 -Old old/PureFrame-1.2.2-win-x64.exe -Exe (Get-Item PureFrame-*-win-x64.exe).FullName -Out smoke
       - uses: actions/upload-artifact@v4
         if: always()

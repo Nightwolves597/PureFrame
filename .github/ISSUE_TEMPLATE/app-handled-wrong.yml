@@ -1,0 +1,39 @@
+name: An app or game was handled wrong
+description: Something closed that shouldn't have, didn't come back, or a game wasn't noticed.
+title: "[App] "
+labels: [app-rules]
+body:
+  - type: dropdown
+    id: what
+    attributes:
+      label: What happened?
+      options:
+        - It closed or paused something it should have kept
+        - An app didn't come back after the game
+        - It didn't notice my game
+        - It thought something was a game that isn't
+        - It left something running that it could have closed
+    validations:
+      required: true
+  - type: input
+    id: exe
+    attributes:
+      label: Which app or game?
+      description: The file name helps most. You can see it on the Home page or in Task Manager.
+      placeholder: discord.exe
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PureFrame version
+      description: At the bottom left of the window.
+      placeholder: 2.0.0
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Activity log
+      description: Optional, but it usually shows why. Activity page, then Log folder, then copy the last lines of pureframe.log. It lists names of programs you had open, so remove anything you'd rather not share.
+      render: text

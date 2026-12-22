@@ -11,13 +11,28 @@
 
 PureFrame sits in your tray and watches for games. The moment one starts, it closes or pauses everything your game doesn't need (browsers, chat apps, launchers' leftovers, tray junk, updaters) so the game gets the CPU, RAM and VRAM. While you play it keeps things clear. When the game closes, everything comes back: paused apps resume and closed apps reopen, browsers with their tabs.
 
-It works on any Windows 10 or 11 PC with any CPU, any amount of RAM and any GPU (NVIDIA, AMD or Intel), because it only uses what Windows itself provides.
+It works on any Windows 10 or 11 PC with any CPU, any amount of RAM and any GPU (NVIDIA, AMD or Intel), because it only uses what Windows itself provides. PureFrame itself is a single 1 MB file that uses about 1 MB of RAM while it watches.
+
+**[Download](../../releases/latest)** · [Is it safe?](#is-it-safe) · [What's kept, what goes](#whats-kept-what-goes) · [Report an app it got wrong](../../issues/new/choose)
 
 ## Why
 
 Plenty of RAM and VRAM gets eaten by things you aren't using while you play. A browser with a few tabs can hold hundreds of MB of VRAM. Discord, Spotify, Teams and the rest each keep a GPU process alive. On a card with 2 to 4 GB of VRAM, that's the difference between textures on Medium and textures on Low, or between smooth and stuttering.
 
-The usual "game booster" answer is a pile of registry tweaks, disabled services and "RAM cleaners" that empty a cache Windows refills a second later. PureFrame doesn't do any of that. It does the one thing that actually frees memory: it stops the programs that are using it, and it puts them back afterwards.
+The usual "game booster" answer is a pile of permanent registry tweaks, services disabled for good and "RAM cleaners" that empty a cache Windows refills a second later. PureFrame goes for what actually holds the memory: the programs using it. It stops them, plus a few Windows services and effects, only while you play, and puts all of it back afterwards.
+
+## Is it safe?
+
+It closes programs, so that's a fair question.
+
+- **Unsaved work isn't thrown away.** Apps with a window are closed like clicking their X. If one asks to save, it's paused instead of closed. Forcing apps to close is off unless you turn it on or put an app on your "Always close" list.
+- **It never touches** antivirus, Windows Defender, anti-cheat, drivers, VPNs, accessibility tools or Windows itself. It doesn't read or change your game.
+- **Everything it changes is written down first and undone after.** That's transparency, window animations, power mode, Game Bar's background recording, process priorities and, only as admin, a [fixed list of Windows services](src/win/tweaks.rs). Services are stopped, never disabled. If PureFrame or your PC crashes mid-game, the next start puts it all back.
+- **It never goes online.** No account, no telemetry, no update check. There's no networking code in it.
+- **Windows may warn you when you first run it.** That's because the file isn't signed with a paid certificate, not because something was found in it. The code is all here, and the downloads are built from it by [GitHub Actions](../../actions), where every version has to pass a test that runs the app on a real Windows machine.
+- **To remove it,** turn off **Start with Windows**, choose Exit in the tray menu and delete the file. Settings and logs are in `%APPDATA%\PureFrame` and `%LOCALAPPDATA%\PureFrame`.
+
+It's still a young project. Save your work before the first few games, like you would with any new tool, and [tell me](../../issues/new/choose) if it gets something wrong.
 
 ## What it does
 
@@ -101,7 +116,6 @@ The activity log is at `%LOCALAPPDATA%\PureFrame\pureframe.log`.
 - **Only closing frees VRAM.** A paused app is frozen, but its graphics memory stays allocated until it exits. If an app you pause holds a lot of VRAM, put it on your close list.
 - **Paused apps look frozen.** If you alt-tab to one mid-game it shows "Not responding". That's expected; it wakes up when the game closes, or right away if you press Restore.
 - **Anti-cheat friendly.** PureFrame never touches the game's memory or files, never injects anything and never closes anti-cheat. It only sets the game's priority, which some anti-cheats block (harmless, it just won't change).
-- **Nothing permanent.** Services are paused, never disabled; settings are switched back; Windows Defender and security software are never touched. If PureFrame or the PC crashes mid-game, the next start puts it all back. No "RAM cleaner" that just empties the file cache.
 - **Run it as admin for the full effect.** Without admin, Windows services and apps that run as admin are left alone. Turn **Start with Windows** off and on again while running as admin and it starts as admin at every sign-in, with no prompt.
 - **Some VRAM always stays in use.** Windows' desktop compositor (dwm.exe) needs a few hundred MB for your screen, more on high-resolution or high-refresh displays, and the driver keeps some for itself. That part can't be freed by any app, and it's shown separately on the Usage page.
 
@@ -136,6 +150,8 @@ tests/          smoke.ps1 runs the real app on Windows for every build, start to
 See the [changelog](CHANGELOG.md) for what changed in each version.
 
 ## Contributing
+
+Did it close something it shouldn't, or miss your game? [Fill in the short form](../../issues/new/choose); you don't need to know any code.
 
 The most useful contribution is teaching PureFrame about more apps. If something gets closed that shouldn't (a peripheral tool, a launcher, an overlay), or a game isn't detected, add it to the right list in [`known.rs`](src/core/known.rs), add a test if it's a new kind of rule, and open a pull request.
 
