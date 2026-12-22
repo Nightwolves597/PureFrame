@@ -72,8 +72,8 @@ The plan is built from the process tree, not just names:
 
 ## Install
 
-1. Download the `win-x64.zip` from the [Releases](../../releases) page (or `win-arm64.zip` for ARM PCs) and unzip it anywhere.
-2. Run `PureFrame.exe`. Nothing to install; .NET is built in.
+1. Download `PureFrame-<version>-win-x64.exe` from the [Releases](../../releases) page (`win-arm64.exe` for ARM PCs).
+2. Run it. Nothing to install; .NET is built in.
 3. Start a game. That's it.
 
 Windows SmartScreen may warn the first time because the exe isn't code-signed. Click **More info**, then **Run anyway**. The full source is here if you'd rather build it yourself.

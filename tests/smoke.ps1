@@ -116,7 +116,7 @@ try {
     Check 'no errors in the log' (-not (Select-String -Path $log -Pattern 'Error:|UI error|Fatal error|While exiting' -Quiet))
 }
 finally {
-    Get-Process PureFrame, pffakeapp, pffakegame -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process PureFrame*, pffakeapp, pffakegame -ErrorAction SilentlyContinue | Stop-Process -Force
     if (Test-Path $log) { Copy-Item $log "$Out\pureframe.log"; Write-Host '--- pureframe.log'; Get-Content $log }
 }
 if ($script:failed) { throw "$script:failed check(s) failed" }
