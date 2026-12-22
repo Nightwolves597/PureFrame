@@ -159,17 +159,7 @@ try {
     $game.Kill()
     Check 'app comes back again' (WaitFor { Get-Process pffakeapp -ErrorAction SilentlyContinue } 90)
 
-    # Without admin rights: the normal startup entry instead of a task.
     $auto.Kill(); $auto.WaitForExit()
-    Unregister-ScheduledTask PureFrame -Confirm:$false
-    Remove-ItemProperty $run PureFrame -ErrorAction SilentlyContinue
-    $c = Get-Content -Raw "$cfgDir\config.json" | ConvertFrom-Json; $c.AskedAutoStart = $false; $c | ConvertTo-Json | Set-Content "$cfgDir\config.json"
-    runas.exe /trustlevel:0x20000 "`"$Exe`"" | Out-Null
-    if (WaitFor { Get-Process PureFrame* -ErrorAction SilentlyContinue } 15) {
-        Check 'without admin, automatic start uses the startup entry' (WaitFor { (Get-ItemProperty $run -ErrorAction SilentlyContinue).PureFrame -eq "`"$Exe`" --tray" } 20)
-        Start-Sleep 4; Shot '4-not-admin'
-        Get-Process PureFrame* | Stop-Process -Force; Start-Sleep 2
-    } else { Write-Host 'SKIP  this machine cannot start a copy without admin rights' }
 
     if ($Old) {
         # Version 1 in the middle of a game, then this version is opened over it.

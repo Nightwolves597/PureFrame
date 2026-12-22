@@ -472,7 +472,7 @@ impl View {
             }
             let cell = |i: usize| rect(cols[i].0, y, cols[i].1, ROW);
             let n = cell(0);
-            let name = trim_exe(&row.name);
+            let name = shown_name(row);
             c.text(n, name, Font::Body, TEXT, Align::Left);
             if row.count > 1 {
                 let w = c.width(name, Font::Body) + 8.0;
@@ -613,7 +613,7 @@ impl View {
             y += 38.0;
             items.sort_by(|a, b| val(b).total_cmp(&val(a)));
             for r in items.iter().take(MOST) {
-                let n = if r.count > 1 { format!("{} \u{D7}{}", trim_exe(&r.name), r.count) } else { trim_exe(&r.name).to_string() };
+                let n = if r.count > 1 { format!("{} \u{D7}{}", shown_name(r), r.count) } else { shown_name(r).to_string() };
                 line(c, y, 28.0, page.x + 18.0, &n, doing(r).0, val(r), Font::Body, 0xC4CCDB);
                 y += 28.0;
             }
@@ -836,6 +836,11 @@ fn lane(c: &mut Canvas, r: Rect, name: &str, used: u64, total: u64, back: u64, f
     } else {
         c.round(rect(bar.x, bar.y, all, 10.0), 5.0, STAYS);
     }
+}
+
+/// PureFrame's own file name has a version in it, which says nothing here.
+fn shown_name(r: &Row) -> &str {
+    if r.category == Category::Own { "PureFrame" } else { trim_exe(&r.name) }
 }
 
 pub fn trim_exe(n: &str) -> &str {

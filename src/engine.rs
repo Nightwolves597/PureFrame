@@ -359,7 +359,7 @@ impl Worker {
 
         let s = self.session.as_ref().unwrap();
         let vram = if self.gpu.available() { format!(" and {} video memory", bytes(s.vram_freed)) } else { String::new() };
-        let msg = format!("Closed {closed} and paused {paused} apps. Freed about {} RAM{vram}.", bytes(s.ram_freed));
+        let msg = format!("Closed {} and paused {paused}. Freed about {} RAM{vram}.", count(closed as usize, "app"), bytes(s.ram_freed));
         log!("{msg}");
         if self.cl.cfg.show_notifications {
             let title = if manual { "Boost is on".into() } else { format!("Boosting {name}") };
@@ -515,7 +515,7 @@ impl Worker {
         let n = light.iter().map(|l| l.name.to_lowercase()).collect::<HashSet<_>>().len();
         self.with(|s| s.efficiency.extend(light));
         if n > 0 {
-            log!("Efficiency mode on for {n} kept tools (launchers, control centers)");
+            log!("Efficiency mode on for {} (launchers, control centers)", count(n, "kept tool"));
         }
     }
 
@@ -672,7 +672,7 @@ impl Worker {
             }
         }
         if !targets.is_empty() {
-            log!("Keeping things clear: {} app(s) started during the game", targets.len());
+            log!("Keeping things clear: {} started during the game", count(targets.len(), "app"));
             let (closed, _) = self.execute(&plan, &targets, false);
             self.with(|s| s.closed_total += closed);
             self.save();
@@ -706,7 +706,7 @@ impl Worker {
             tweaks::set_animations(true);
         }
         if !s.stopped_services.is_empty() {
-            log!("Started {} Windows services again", tweaks::start_services(&s.stopped_services));
+            log!("Started {} again", count(tweaks::start_services(&s.stopped_services), "Windows service"));
         }
         if let Some(old) = s.original_power_overlay.as_ref().filter(|_| s.power_changed) {
             tweaks::set_power_mode(old);
@@ -734,7 +734,7 @@ impl Worker {
         self.enforced.clear();
         let _ = std::fs::remove_file(&*SESSION_FILE);
         (self.tell)(Event::Boost(None));
-        let msg = format!("Resumed {resumed} paused processes, reopened {reopened} apps.");
+        let msg = format!("Resumed {}, reopened {}.", count(resumed, "paused process"), count(reopened, "app"));
         log!("{msg}");
         if self.cl.cfg.show_notifications {
             (self.tell)(Event::Notify("Everything's back".into(), msg));
@@ -837,6 +837,15 @@ impl Worker {
                 vram_freed: s.vram_freed,
             }),
         })));
+    }
+}
+
+/// "1 app", "3 apps", "2 paused processes".
+fn count(n: usize, what: &str) -> String {
+    match n {
+        1 => format!("1 {what}"),
+        _ if what.ends_with('s') => format!("{n} {what}es"),
+        _ => format!("{n} {what}s"),
     }
 }
 

@@ -44,11 +44,8 @@ pub fn set(on: bool) -> bool {
     if on {
         if *ELEVATED && create_task() {
             remove_entry(); // one way of starting is enough
-        } else if let Some(k) = Key::create(USER, RUN) {
-            k.set_string(NAME, &command());
-            if let Some(k) = Key::write(USER, APPROVED) {
-                k.delete(NAME); // it may have been switched off in Task Manager
-            }
+        } else {
+            add_entry();
         }
     } else {
         remove_entry();
@@ -57,6 +54,15 @@ pub fn set(on: bool) -> bool {
         }
     }
     is_on() == on
+}
+
+fn add_entry() {
+    if let Some(k) = Key::create(USER, RUN) {
+        k.set_string(NAME, &command());
+    }
+    if let Some(k) = Key::write(USER, APPROVED) {
+        k.delete(NAME); // it may have been switched off in Task Manager
+    }
 }
 
 fn remove_entry() {
@@ -131,4 +137,26 @@ fn create_task() -> bool {
     let _ = std::fs::remove_file(&file);
     log!("{}", if ok { "PureFrame will start as admin when you sign in." } else { "Couldn't create the sign-in task, using the normal startup entry." });
     ok
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How it works without admin rights. Changes this PC's own startup list, so it only runs when asked (CI does).
+    #[test]
+    #[ignore]
+    fn startup_entry_turns_on_and_off_and_notices_task_manager() {
+        add_entry();
+        assert!(entry_is_ours() && is_on());
+        let approved = Key::create(USER, APPROVED).unwrap();
+        approved.set_string(NAME, "\u{3}"); // any value whose first byte is odd means "disabled"
+        assert!(!is_on());
+        add_entry();
+        assert!(is_on());
+        Key::write(USER, RUN).unwrap().set_string(NAME, "\"C:\\old\\PureFrame.exe\" --tray");
+        assert!(!is_on());
+        remove_entry();
+        assert!(run_entry().is_none());
+    }
 }
