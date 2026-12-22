@@ -40,6 +40,18 @@ function Click($window, [string] $button) {
     }
     $false
 }
+# Rows further down the list only exist while they're on screen, so this scrolls to them.
+function ClickRow($window, [string] $button) {
+    $c = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), $button
+    (New-Object -ComObject WScript.Shell).AppActivate($pf.Id) | Out-Null
+    [System.Windows.Forms.SendKeys]::SendWait('{HOME}')
+    foreach ($i in 1..15) {
+        Start-Sleep -Milliseconds 700
+        if ($window.FindFirst('Descendants', $c)) { return Click $window $button }
+        [System.Windows.Forms.SendKeys]::SendWait('{PGDN}')
+    }
+    $false
+}
 # What a copy costs while hidden and just watching: private RAM, like Task Manager shows, and CPU time.
 function Cost([string] $what, $process) {
     Start-Sleep 20 # let it settle after starting
@@ -71,6 +83,15 @@ foreach ($n in 'fakegame', 'fakeapp') {
     Set-Content "$work\$n.cs" $src.Replace('TITLE', "pf $n")
     & $csc /nologo /target:winexe /out:"$work\pf$n.exe" /r:System.Windows.Forms.dll "$work\$n.cs"
 }
+Copy-Item "$work\pffakeapp.exe" "$work\pfkept.exe"
+# One that asks before it closes, like an editor with unsaved work.
+Set-Content "$work\asks.cs" @'
+using System; using System.Windows.Forms;
+static class P { [STAThread] static void Main() { var f = new Form { Text = "pf asks", Width = 420, Height = 260 };
+  f.FormClosing += (s, e) => e.Cancel = MessageBox.Show(f, "Save changes?", "pf asks", MessageBoxButtons.YesNoCancel) == DialogResult.Cancel;
+  Application.Run(f); } }
+'@
+& $csc /nologo /target:winexe /out:"$work\pfasks.exe" /r:System.Windows.Forms.dll "$work\asks.cs"
 
 # A settings file from an early version 1: the window must still open (that default used to hide it).
 New-Item -ItemType Directory -Force $cfgDir | Out-Null
@@ -104,6 +125,17 @@ try {
     Click $w 'Settings' | Out-Null
     Check 'a setting can be changed' ((Click $w 'Voice chat') -and (WaitFor { (Get-Content -Raw "$cfgDir\config.json" | ConvertFrom-Json).KeepVoiceChat } 10))
     Click $w 'Home' | Out-Null
+    Start-Sleep 3; Shot '2-home-again'
+
+    # The X next to an app: also closes what PureFrame would keep, but never past a "Save changes?".
+    foreach ($n in 'pfkept', 'pfasks') { explorer.exe "$work\$n.exe" }
+    Check 'two more apps run' (WaitFor { (Get-Process pfkept, pfasks -ErrorAction SilentlyContinue).Count -eq 2 } 20)
+    Start-Sleep 4
+    Check 'a kept app is closed by its X' ((ClickRow $w 'Close pfkept now') -and (WaitFor { -not (Get-Process pfkept -ErrorAction SilentlyContinue) } 20))
+    Check 'one asking to save gets to ask' ((ClickRow $w 'Close pfasks now') -and (WaitFor { LogHas 'is asking you something' } 20))
+    Start-Sleep 5
+    Check 'and is left open and awake' ([bool](Get-Process pfasks -ErrorAction SilentlyContinue))
+    Stop-Process -Name pfasks -Force
 
     $game = Start-Process "$work\pffakegame.exe" -PassThru
     Check 'app closes when the game starts' (WaitFor { -not (Get-Process pffakeapp -ErrorAction SilentlyContinue) } 40)

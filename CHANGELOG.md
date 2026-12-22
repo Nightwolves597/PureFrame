@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0 (2026-12-22)
+
+**New**
+- **Close any app now.** Every app on the Home page has an X that closes it right away, including the ones PureFrame keeps. If it asks to save, it stays open so you can answer. Only Windows itself, antivirus and anti-cheat can't be closed.
+- **Big readings.** RAM, CPU, GPU and VRAM are now the largest thing on the Home page. Click one to list what's using it the most.
+- **Stop keeping whole groups.** Settings can now also close game launchers, monitoring tools and overlays, and control centers when a game starts. The launcher that started your game always stays.
+- The menu of an app says more clearly what each choice does.
+
 ## 2.0.0 (2026-12-22)
 
 Rewritten from scratch in Rust. It does the same job with a fraction of the resources, in a new window.

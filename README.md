@@ -43,13 +43,13 @@ It's still a young project. Save your work before the first few games, like you 
 - **Trims Windows itself.** Search, Widgets, Phone Link and other shell extras are ended (Windows starts them again when you open them). Transparency and window animations are switched off. As admin, it also pauses Windows services a game doesn't need: search indexing, SysMain, telemetry, Windows Update, Delivery Optimization, printing and more. Game Bar background recording is paused too, and kept launchers have their idle memory moved out of RAM. Everything is put back after.
 - **Stops CPU spikes.** Launchers and laptop control centers keep running but in Windows' efficiency mode, and PureFrame itself is about as light as a program gets: 1 MB of RAM and under 1 ms of CPU time per second while it watches, no graphics memory at all.
 - **Keeps it clear while you play.** Background programs that pop up mid-game (updaters, sync apps) get the same treatment. Things you start yourself are left alone.
-- **Shows what's eating your VRAM.** Home shows how much RAM and video memory your next game gets back, and every app with what will happen to it. **Usage** splits RAM, video memory or CPU by kind of program, then program by program, including what Windows and the graphics driver keep for themselves.
+- **Shows what's eating your VRAM.** Home shows your RAM, CPU, GPU and VRAM in big numbers, how much of it your next game gets back, and every app with what will happen to it. **Usage** splits RAM, video memory or CPU by kind of program, then program by program, including what Windows and the graphics driver keep for themselves.
 - **Small, real tweaks.** Your game gets "Above normal" CPU priority, launchers drop to "Below normal", and Windows' power mode is switched to Best performance. All of it is undone after.
 - **Puts everything back.** Even if PureFrame or your PC crashes mid-game: the session is saved to disk, and the next start resumes paused apps and undoes the rest.
 
 ## What's kept, what goes
 
-| Kept, always | Closed (reopened after) | Paused (resumed after) |
+| Kept, unless you say otherwise | Closed (reopened after) | Paused (resumed after) |
 |---|---|---|
 | The game and everything it started | Chromium browsers: Chrome, Edge, Brave, Opera, Vivaldi (tabs come back) | Terminals, PowerShell, VMs |
 | Windows' core: Explorer, the taskbar, the compositor | Discord, Teams, Zoom, Spotify (unless you tick "keep") | Archive and copy tools, installers, updaters |
@@ -61,7 +61,7 @@ It's still a young project. Save your work before the first few games, like you 
 | VPNs and gaming network tools, accessibility tools | | |
 | OBS and other streaming/recording tools, screenshot tools (on by default, can be turned off) | | |
 
-Click any app on the Home page to always keep, close or pause it, or to mark it as a game. Your choices win over the built-in rules, except for security software and anti-cheat, which are always kept.
+Click any app on the Home page to choose what happens to it when a game starts, or to mark it as a game. The X at the end of its row closes it right away. Your choices win over the built-in rules, except for security software and anti-cheat, which are always kept.
 
 ## How it works
 
@@ -104,7 +104,7 @@ PureFrame runs as a normal user by default. Apps that run as admin can only be c
 Everything is on the **Settings** and **Your lists** pages, saved as you change it, and stored in `%APPDATA%\PureFrame\config.json`:
 
 - **When a game starts:** close or pause apps with a window and background apps, editors and Office, Windows extras, and programs that start mid-game.
-- **Keep running:** voice chat, music, streaming and recording.
+- **Keep running:** voice chat, music, streaming and recording, launchers, monitoring tools, control centers.
 - **Windows, while you play:** services (admin), transparency and animations, background recording, power mode, priorities, efficiency mode.
 - **Finding games:** which ways of spotting a game to use.
 - **Your lists:** games, never games, always keep, always close, always pause.
