@@ -322,15 +322,19 @@ fn row_menu(name: &str) {
     if matches!(category, Category::Critical | Category::Own) {
         return;
     }
+    let shown = trim_exe(name);
     let exe = Config::exe_name(name);
     let is = |l: List| cfg.list(l).contains(&exe);
-    let locked = if matches!(category, Category::Security | Category::AntiCheat) { MF_GRAYED } else { 0 };
+    let locked = if category.is_locked() { MF_GRAYED } else { 0 };
     let tick = |yes: bool| if yes { MF_CHECKED } else { 0 };
     let pick = popup(owner, |add| {
-        add(1, "Always keep", locked | tick(is(List::Keep)));
-        add(2, "Always close", locked | tick(is(List::Close)));
-        add(3, "Always pause", locked | tick(is(List::Pause)));
-        add(4, "Use the built-in rule", locked | tick(!(is(List::Keep) || is(List::Close) || is(List::Pause))));
+        add(8, &format!("Close {shown} now"), locked);
+        add(0, "", 0);
+        add(9, "When a game starts:", MF_GRAYED);
+        add(1, "Keep it open", locked | tick(is(List::Keep)));
+        add(2, "Close it", locked | tick(is(List::Close)));
+        add(3, "Pause it", locked | tick(is(List::Pause)));
+        add(4, "Let PureFrame decide", locked | tick(!(is(List::Keep) || is(List::Close) || is(List::Pause))));
         add(0, "", 0);
         add(5, "This is a game", tick(is(List::Games)));
         add(6, "This is never a game", tick(is(List::NeverGames)));
@@ -345,6 +349,13 @@ fn row_menu(name: &str) {
         6 => List::NeverGames,
         7 => {
             control::run("explorer.exe", &format!("/select,\"{}\"", path.unwrap_or_default()));
+            return;
+        }
+        8 => {
+            dispatch(|a, later| {
+                a.press(Act::Close(name.to_string()), later);
+                None
+            });
             return;
         }
         4 => {
@@ -438,6 +449,11 @@ impl App {
                     self.boosting = b;
                     self.add_tray_icon(); // new tooltip
                 }
+                Event::CloseDone(name) => {
+                    if let Some(m) = &mut self.main {
+                        m.view.closing.retain(|n| *n != name);
+                    }
+                }
                 Event::Snapshot(s) => {
                     if let Some(m) = &mut self.main {
                         m.view.update(s);
@@ -524,7 +540,7 @@ impl App {
             let mut area: RECT = std::mem::zeroed();
             SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut area).cast(), 0);
             let (sw, sh) = (area.right - area.left, area.bottom - area.top);
-            let (w, h) = (((1080.0 * scale) as i32).min(sw), ((760.0 * scale) as i32).min(sh));
+            let (w, h) = (((1120.0 * scale) as i32).min(sw), ((800.0 * scale) as i32).min(sh));
             SetWindowPos(hwnd, std::ptr::null_mut(), area.left + (sw - w) / 2, area.top + (sh - h) / 2, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
 
             let edit = CreateWindowExW(
@@ -602,6 +618,21 @@ impl App {
             Act::Restore => self.engine.send(Command::Restore),
             Act::AutoStart => self.toggle_auto_start(later),
             Act::Admin => later.push(Later::RestartAsAdmin),
+            Act::Close(name) => {
+                if let Some(m) = &mut self.main {
+                    if m.view.closing.contains(&name) {
+                        return;
+                    }
+                    m.view.closing.push(name.clone());
+                }
+                self.engine.send(Command::CloseNow(name));
+            }
+            Act::Rank(col) => {
+                if let Some(m) = &mut self.main {
+                    m.view.sort = (col, true);
+                    m.view.scroll.insert(Page::Home, 0.0);
+                }
+            }
             Act::Rule(name) => later.push(Later::RowMenu(name)),
             Act::WindowsToo => self.change(|c| c.show_windows_processes ^= true),
             Act::OpenLogs => open_folder(&DATA_DIR),
@@ -683,7 +714,7 @@ impl App {
             }
             WM_GETMINMAXINFO => unsafe {
                 let i = &mut *(l as *mut MINMAXINFO);
-                i.ptMinTrackSize = POINT { x: (920.0 * scale) as i32, y: (600.0 * scale) as i32 };
+                i.ptMinTrackSize = POINT { x: (980.0 * scale) as i32, y: (600.0 * scale) as i32 };
             },
             WM_DPICHANGED => unsafe {
                 let r = &*(l as *const RECT);

@@ -38,6 +38,10 @@ pub static ITEMS: &[Item] = &[
     Toggle("Music players", "Spotify, Apple Music, VLC.", |c| &mut c.keep_media_players),
     Toggle("Streaming and recording", "OBS, Medal, screenshot tools. Closing them would end your stream.", |c| &mut c.keep_streaming_apps),
 
+    Toggle("Game launchers", "Steam, Epic, Battle.net. Off: closed too, except the one that started your game.", |c| &mut c.keep_launchers),
+    Toggle("Monitoring and overlays", "MSI Afterburner, HWiNFO, NVIDIA overlay.", |c| &mut c.keep_monitoring),
+    Toggle("Control centers", "Fans, RGB, audio, mouse and keyboard software. Off: custom fan curves and key bindings may stop.", |c| &mut c.keep_hardware_tools),
+
     Section("When the game closes"),
     Toggle("Reopen what was closed", "Chrome, Edge, Brave and similar come back with their tabs.", |c| &mut c.reopen_apps_after_game),
     Number("Wait before bringing things back", "So a launcher handing over to the real game doesn't end the boost.", "s", 2, 120, 1, |c| &mut c.game_exit_grace_seconds),

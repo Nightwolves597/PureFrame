@@ -106,6 +106,9 @@ impl Classifier {
         let by_window = if p.window { c_.windowed_apps } else { c_.background_apps };
         let keep_or = |keep: bool| if keep { Action::Keep } else { by_window };
         match c {
+            Launcher => keep_or(c_.keep_launchers),
+            Monitoring => keep_or(c_.keep_monitoring),
+            Hardware => keep_or(c_.keep_hardware_tools),
             Streaming => keep_or(c_.keep_streaming_apps),
             VoiceChat => keep_or(c_.keep_voice_chat),
             Media => keep_or(c_.keep_media_players),

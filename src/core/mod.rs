@@ -61,6 +61,11 @@ pub enum Category {
 }
 
 impl Category {
+    /// Windows, PureFrame, antivirus and anti-cheat: never closed, whatever is asked.
+    pub fn is_locked(self) -> bool {
+        matches!(self, Category::Critical | Category::Own | Category::Security | Category::AntiCheat)
+    }
+
     pub fn label(self) -> &'static str {
         use Category::*;
         match self {

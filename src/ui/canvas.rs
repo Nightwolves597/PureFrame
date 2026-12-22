@@ -47,7 +47,10 @@ pub enum Font {
     Title,
     /// Numbers that are meant to be read from across the desk.
     Number,
+    /// The four big readings on Home.
+    Huge,
     Icon,
+    SmallIcon,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -254,7 +257,9 @@ impl Canvas {
                 Font::Small => ("Segoe UI", 12.0, 400),
                 Font::Title => ("Segoe UI Semibold", 22.0, 600),
                 Font::Number => ("Bahnschrift", 19.0, 400),
+                Font::Huge => ("Bahnschrift", 44.0, 400),
                 Font::Icon => ("Segoe MDL2 Assets", 15.0, 400),
+                Font::SmallIcon => ("Segoe MDL2 Assets", 9.0, 400),
             };
             unsafe {
                 let height = -(size * scale).round() as i32;

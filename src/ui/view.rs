@@ -51,6 +51,10 @@ pub enum Act {
     WindowsToo,
     /// Opens the menu of a program: keep, close, pause, is a game...
     Rule(String),
+    /// Closes a program right now.
+    Close(String),
+    /// Lists the biggest users of something first (the big readings).
+    Rank(Column),
     Measure(Metric),
     ShowList(List),
     AddToList,
@@ -101,6 +105,8 @@ pub struct View {
     pub pressed: Option<Act>,
     /// Set while moving around with the keyboard.
     pub focus: Option<Act>,
+    /// Programs being closed right now, because you pressed their X.
+    pub closing: Vec<String>,
 
     // ---- written by every paint
     pub spots: Vec<Spot>,
@@ -143,6 +149,7 @@ impl View {
             hover: None,
             pressed: None,
             focus: None,
+            closing: vec![],
             spots: vec![],
             edit_at: None,
             scroll_max: 0.0,
@@ -352,7 +359,7 @@ impl View {
 
         // The frame: what your game gets.
         let on = s.boost.is_some();
-        let r = rect(page.x, y, page.w, 232.0);
+        let r = rect(page.x, y, page.w, 270.0);
         c.round(r, 14.0, PANEL);
         let (from, to) = if on { (CYAN, VIOLET) } else { (0x3A4662, 0x3A4662) };
         c.corners(r, 14.0, 34.0, 3.0, from, to);
@@ -384,34 +391,67 @@ impl View {
         c.text(rect(inner.x + 18.0, inner.y - 1.0, w, 32.0), &head, Font::Title, TEXT, Align::Left);
         c.text(rect(inner.x + 18.0, inner.y + 30.0, w, 20.0), &sub, Font::Body, MUTED, Align::Left);
 
-        let used = s.ram_total.saturating_sub(s.ram_free);
+        // The four readings. Pressing one lists what's using it the most.
         let (ram, vram) = s.rows.iter().fold((0, 0), |a, r| (a.0 + r.frees_ram, a.1 + r.frees_vram));
         let freed = s.boost.as_ref().map(|b| (b.ram_freed, b.vram_freed));
-        let y1 = inner.y + 68.0;
-        lane(c, rect(inner.x, y1, inner.w, 38.0), "RAM", used, s.ram_total, ram, freed.map(|f| f.0));
-        if s.gpu_ok && s.vram_total.max(s.vram_used) > 0 {
-            lane(c, rect(inner.x, y1 + 46.0, inner.w, 38.0), "Video memory", s.vram_used, s.vram_total.max(s.vram_used), vram, freed.map(|f| f.1));
-        } else {
-            c.text(rect(inner.x, y1 + 46.0, inner.w, 38.0), "Video memory isn't reported by this PC's graphics driver.", Font::Small, MUTED, Align::Left);
-        }
-
-        // CPU and GPU, the last two minutes.
-        let half = (inner.w - 32.0) / 2.0;
-        let y2 = y1 + 96.0;
+        let (used, vram_total) = (s.ram_total.saturating_sub(s.ram_free), s.vram_total.max(s.vram_used));
+        let memory = |used: u64, total: u64, back: u64, freed: Option<u64>| Reading {
+            value: bytes(used),
+            about: format!("of {}  \u{B7}  {:.0}%", bytes(total), used as f64 / total.max(1) as f64 * 100.0),
+            gain: match freed {
+                Some(f) => format!("{} freed", bytes(f)),
+                None => format!("Games get {} back", bytes(back.min(used))),
+            },
+            bar: Some((used, total, if freed.is_some() { 0 } else { back.min(used) })),
+        };
+        let load = |v: f64, about: String| Reading { value: format!("{v:.0}%"), about, gain: String::new(), bar: None };
         let gpu = short_gpu(&s.gpu_name);
-        for (i, (label, v, hist, color)) in
-            [("CPU".to_string(), s.cpu, &self.cpu, 0x5B8DEF), (if gpu.is_empty() { "GPU".into() } else { gpu }, s.gpu_load, &self.gpu, VIOLET)].into_iter().enumerate()
-        {
-            let x = inner.x + i as f32 * (half + 32.0);
-            let lw = c.width(&label, Font::Small).min(half * 0.4);
-            c.text(rect(x, y2, lw + 2.0, 24.0), &label, Font::Small, MUTED, Align::Left);
-            c.text(rect(x + lw + 10.0, y2, 44.0, 24.0), &percent(v), Font::Strong, TEXT, Align::Left);
-            let mut points = vec![0.0; 60 - hist.len()];
-            points.extend(hist);
-            c.spark(rect(x + lw + 58.0, y2, half - lw - 58.0, 26.0), &points, color);
+        let unknown = || Reading { value: "\u{2013}".into(), about: "Not reported by the driver".into(), gain: String::new(), bar: Some((0, 1, 0)) };
+        let readings = [
+            ("RAM", Column::Ram, memory(used, s.ram_total, ram, freed.map(|f| f.0))),
+            ("CPU", Column::Cpu, load(s.cpu, format!("{} threads", s.threads))),
+            ("GPU", Column::Gpu, if s.gpu_ok { load(s.gpu_load, gpu) } else { unknown() }),
+            ("VRAM", Column::Vram, if s.gpu_ok && vram_total > 0 { memory(s.vram_used, vram_total, vram, freed.map(|f| f.1)) } else { unknown() }),
+        ];
+        let w = (inner.w - 3.0 * 12.0) / 4.0;
+        for (i, (name, col, reading)) in readings.into_iter().enumerate() {
+            let at = rect(inner.x + i as f32 * (w + 12.0), inner.y + 66.0, w, inner.bottom() - inner.y - 66.0);
+            self.reading(c, at, name, col, &reading);
         }
         self.apps(c, rect(page.x, r.bottom() + 18.0, page.w, page.h - r.bottom() - 18.0), &s);
         self.snap = Some(s);
+    }
+
+    fn reading(&mut self, c: &mut Canvas, r: Rect, name: &str, col: Column, v: &Reading) {
+        let act = Act::Rank(col);
+        let bg = if self.hot(&act) { 0x202941 } else { 0x182033 };
+        c.round(r, 10.0, bg);
+        if self.sort == (col, true) {
+            c.outline(r, 10.0, 1.0, 0x3D4B6B);
+        }
+        let i = r.inset(14.0, 10.0);
+        c.text(rect(i.x, i.y, i.w, 18.0), name, Font::Strong, MUTED, Align::Left);
+        // The unit is smaller, so the number itself can be as big as possible.
+        let split = v.value.find([' ', '%']).unwrap_or(v.value.len());
+        let (number, unit) = v.value.split_at(split);
+        let w = c.width(number, Font::Huge);
+        c.text(rect(i.x - 2.0, i.y + 16.0, w + 4.0, 52.0), number, Font::Huge, TEXT, Align::Left);
+        c.text(rect(i.x + w + 3.0, i.y + 33.0, 40.0, 30.0), unit.trim(), Font::Number, MUTED, Align::Left);
+        c.text(rect(i.x, i.y + 69.0, i.w, 18.0), &v.about, Font::Small, MUTED, Align::Left);
+        match v.bar {
+            Some(b) => {
+                memory_bar(c, rect(i.x, i.y + 94.0, i.w, 10.0), b, bg);
+                c.text(rect(i.x, i.y + 109.0, i.w, 18.0), &v.gain, Font::Small, CYAN, Align::Left);
+            }
+            None => {
+                let (past, color) = if col == Column::Cpu { (&self.cpu, 0x5B8DEF) } else { (&self.gpu, VIOLET) };
+                let mut points = vec![0.0; 60 - past.len()];
+                points.extend(past);
+                c.spark(rect(i.x, i.y + 92.0, i.w, r.bottom() - i.y - 102.0), &points, color);
+            }
+        }
+        self.ring(c, r, 10.0, &act);
+        self.spot(c, r, act, format!("{name}: {} {}", v.value, v.about), Role::Button, false);
     }
 
     fn apps(&mut self, c: &mut Canvas, r: Rect, s: &Snapshot) {
@@ -470,9 +510,10 @@ impl View {
             let act = Act::Rule(row.name.clone());
             let line = rect(r.x, y, r.w, ROW);
             let fixed = matches!(row.category, Category::Critical | Category::Own);
-            if self.hot(&act) {
+            let close = Act::Close(row.name.clone());
+            if self.hot(&act) || self.hot(&close) {
                 c.round(line.inset(0.0, 1.0), 6.0, PANEL);
-                about = Some(*row);
+                about = Some((*row, self.hot(&close)));
             }
             let cell = |i: usize| rect(cols[i].0, y, cols[i].1, ROW);
             let n = cell(0);
@@ -485,8 +526,12 @@ impl View {
                 }
             }
             c.text(cell(1), row.category.label(), Font::Body, MUTED, Align::Left);
-            let (what, color) = doing(row);
+            let (what, color) = if self.closing.contains(&row.name) { ("Closing...", RED) } else { doing(row) };
             c.text(cell(2), what, Font::Strong, color, Align::Left);
+            if !row.category.is_locked() {
+                let w = c.width(what, Font::Strong) + 6.0;
+                c.text(rect(cell(2).x + w, y + 1.0, 14.0, ROW), "\u{E70D}", Font::SmallIcon, 0x77819A, Align::Left);
+            }
             for (i, (text, any)) in [
                 (bytes(row.ram), true),
                 (bytes(row.vram), row.vram > 0),
@@ -498,17 +543,29 @@ impl View {
             {
                 c.text(cell(3 + i), if any { &text } else { "\u{2013}" }, Font::Body, if any { TEXT } else { 0x4A5469 }, Align::Right);
             }
+            let closing = self.closing.contains(&row.name);
             self.ring(c, line.inset(3.0, 4.0), 4.0, &act);
             let spoken = format!("{}, {}, {}, {} RAM", row.name, row.category.label(), what, bytes(row.ram));
             // Windows itself can't be changed, but pointing at it still says what it is.
             self.spot(c, line, act, if fixed { String::new() } else { spoken }, Role::Button, false);
+            if !row.category.is_locked() && !closing {
+                let b = rect(r.right() - 30.0, y + 4.0, 26.0, ROW - 8.0);
+                let hot = self.hot(&close);
+                if hot {
+                    c.round(b, 6.0, 0x4A2230);
+                }
+                c.text(b, "\u{E711}", Font::SmallIcon, if hot { RED } else { 0x77819A }, Align::Center);
+                self.ring(c, b.inset(2.0, 2.0), 4.0, &close);
+                self.spot(c, b, close, format!("Close {name} now"), Role::Button, false);
+            }
         }
         c.unclip();
 
         let foot = rect(r.x, area.bottom() + 6.0, r.w, 20.0);
         let text = match about {
-            Some(r) => format!("{}. {}", r.reason, r.path.as_deref().unwrap_or("")),
-            None => "Click an app to keep it, close it, pause it or mark it as a game.".into(),
+            Some((r, true)) => format!("Close {} now. It stays closed until you open it again.", shown_name(r)),
+            Some((r, false)) => format!("{}. {}", r.reason, r.path.as_deref().unwrap_or("")),
+            None => "Click an app to choose what happens when a game starts. The X closes it now, whatever it says.".into(),
         };
         c.text(foot, &text, Font::Small, MUTED, Align::Left);
     }
@@ -791,8 +848,8 @@ fn dot(c: &mut Canvas, x: f32, y: f32, color: u32) {
 
 /// Where each column starts and how wide it is.
 fn columns(x: f32, w: f32) -> [(f32, f32); 7] {
-    let numbers = 74.0;
-    let rest = w - 4.0 * numbers - 6.0;
+    let numbers = 72.0;
+    let rest = w - 4.0 * numbers - 6.0 - 34.0; // the X at the end
     let widths = [rest * 0.42, rest * 0.27, rest * 0.31, numbers, numbers, numbers, numbers];
     let mut at = x + 6.0;
     widths.map(|w| {
@@ -815,31 +872,34 @@ fn doing(r: &Row) -> (&'static str, u32) {
     }
 }
 
-/// One kind of memory: what stays in use, what your game gets back, what's free already.
-fn lane(c: &mut Canvas, r: Rect, name: &str, used: u64, total: u64, back: u64, freed: Option<u64>) {
-    let back_now = if freed.is_some() { 0 } else { back.min(used) };
-    let w = c.width(name, Font::Strong) + 12.0;
-    c.text(rect(r.x, r.y, w, 20.0), name, Font::Strong, TEXT, Align::Left);
-    let numbers = format!("{} of {} in use", bytes(used), bytes(total));
-    c.text(rect(r.x + w, r.y, 220.0, 20.0), &numbers, Font::Small, MUTED, Align::Left);
-    let gain = match freed {
-        Some(f) => format!("{} freed for your game", bytes(f)),
-        None => format!("{} freed when a game starts", bytes(back_now)),
-    };
-    c.text(rect(r.right() - 320.0, r.y, 320.0, 20.0), &gain, Font::Small, CYAN, Align::Right);
-    let bar = rect(r.x, r.y + 24.0, r.w, 10.0);
-    c.round(bar, 5.0, RAISED);
-    let px = |v: u64| if total == 0 { 0.0 } else { (v as f64 / total as f64) as f32 * r.w };
-    let (all, stays) = (px(used).max(10.0), px(used - back_now));
-    c.gradient(rect(bar.x, bar.y, all, 10.0), 5.0, CYAN, CYAN, 1.0);
-    if stays < all - 1.0 {
-        c.clip(rect(bar.x, bar.y, stays - 1.0, 10.0));
-        c.round(rect(bar.x, bar.y, all, 10.0), 5.0, STAYS);
-        c.unclip();
-        c.fill(rect(bar.x + stays - 1.0, bar.y, 2.0, 10.0), PANEL);
-    } else {
-        c.round(rect(bar.x, bar.y, all, 10.0), 5.0, STAYS);
+/// One of the four big numbers on Home.
+struct Reading {
+    value: String,
+    about: String,
+    gain: String,
+    /// In use, total, and how much of it a game gets back. None: show the last two minutes instead.
+    bar: Option<(u64, u64, u64)>,
+}
+
+/// What stays in use, what your game gets back, what's free already.
+fn memory_bar(c: &mut Canvas, bar: Rect, (used, total, back): (u64, u64, u64), behind: u32) {
+    let r = bar.h / 2.0;
+    c.round(bar, r, 0x2A344B);
+    if used == 0 {
+        return;
     }
+    let px = |v: u64| (v as f64 / total.max(1) as f64) as f32 * bar.w;
+    let (all, stays) = (px(used).max(bar.h), px(used - back));
+    let whole = rect(bar.x, bar.y, all, bar.h);
+    if stays >= all - 1.0 {
+        c.round(whole, r, 0x6A7899);
+        return;
+    }
+    c.round(whole, r, CYAN);
+    c.clip(rect(bar.x, bar.y, (stays - 1.0).max(0.0), bar.h));
+    c.round(whole, r, 0x6A7899);
+    c.unclip();
+    c.fill(rect(bar.x + stays - 1.0, bar.y, 2.0, bar.h), behind);
 }
 
 /// PureFrame's own file name has a version in it, which says nothing here.

@@ -22,6 +22,8 @@ pub enum Command {
     SetConfig(Box<Config>),
     BoostNow,
     Restore,
+    /// Close every copy of this program right now, game or not.
+    CloseNow(String),
     /// The hotkey: restores if a boost is on, otherwise boosts for whatever app is in front.
     Hotkey,
     /// The window opened or closed.
@@ -38,6 +40,8 @@ pub enum Event {
     Notify(String, String),
     /// The game's name when a boost starts ("" for one started by hand), None when it ends.
     Boost(Option<String>),
+    /// A [`Command::CloseNow`] is done, whether it worked or not.
+    CloseDone(String),
 }
 
 /// All processes with the same exe name, added up.
@@ -206,6 +210,7 @@ impl Worker {
             Command::SetConfig(cfg) => self.cl = Classifier::new(&cfg),
             Command::BoostNow => self.manual_boost(),
             Command::Restore => self.user_restore(),
+            Command::CloseNow(name) => self.close_now(&name),
             Command::Hotkey if self.session.is_some() => self.user_restore(),
             Command::Hotkey => {
                 self.scan(true);
@@ -465,6 +470,63 @@ impl Worker {
             }
         }
         (closed, paused)
+    }
+
+    /// You pressed the X next to a program. It's asked to close like any window, and only ended if it has nothing to
+    /// ask you. It isn't reopened later: you closed it, not PureFrame.
+    fn close_now(&mut self, name: &str) {
+        self.scan(false);
+        let ctx = self.context();
+        let members: Vec<Proc> = self.procs.iter().filter(|p| p.session == self.own_session && p.name().eq_ignore_ascii_case(name)).cloned().collect();
+        let locked = members.iter().any(|p| self.cl.classify(p, &ctx).0.is_locked());
+        let outcome = if members.is_empty() || locked { None } else { self.close_politely(&members) };
+        if let Some(problem) = outcome {
+            log!("{name} {problem}");
+            (self.tell)(Event::Notify(format!("{name} is still open"), format!("It {problem}")));
+        } else if !members.is_empty() && !locked {
+            log!("Closed {} because you asked", label(&members));
+        }
+        (self.tell)(Event::CloseDone(name.to_string()));
+    }
+
+    /// Returns what went wrong, if anything did.
+    fn close_politely(&mut self, members: &[Proc]) -> Option<&'static str> {
+        if !members.iter().all(|m| control::can_control(m.key()) || !control::is_alive(m.key())) {
+            return Some("runs as admin. Restart PureFrame as admin to close it.");
+        }
+        // A paused app can't answer, so it wakes up first.
+        let paused = self.with(|s| {
+            let ours = |r: &ProcRef| members.iter().any(|m| m.key() == r.key());
+            let (mine, rest) = std::mem::take(&mut s.suspended).into_iter().partition::<Vec<_>, _>(ours);
+            s.suspended = rest;
+            mine
+        });
+        for r in paused.iter().flatten() {
+            control::resume(r.key());
+        }
+        if paused.is_some_and(|p| !p.is_empty()) {
+            self.save();
+        }
+        let ours = |w: &&Window| members.iter().any(|m| m.pid == w.pid);
+        let before: Vec<Window> = self.windows.iter().filter(ours).copied().collect();
+        let open: Vec<Window> = before.iter().filter(|w| w.is_app).copied().collect();
+        if !open.is_empty() {
+            control::ask_to_close(&open);
+            let deadline = Instant::now() + Duration::from_secs(self.cl.cfg.close_timeout_seconds as u64);
+            while Instant::now() < deadline && members.iter().any(|m| control::is_alive(m.key())) {
+                std::thread::sleep(Duration::from_millis(200));
+                let now = scan::windows();
+                let new_dialog = |w: &Window| w.is_dialog && !before.iter().any(|b| b.hwnd == w.hwnd);
+                if now.iter().filter(ours).any(|w| new_dialog(w) || (w.is_app && !w.enabled)) {
+                    return Some("is asking you something, probably to save. Answer it in its own window.");
+                }
+            }
+        }
+        for m in members {
+            control::terminate(m.key());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        members.iter().any(|m| control::is_alive(m.key())).then_some("didn't close. Windows wouldn't end it.")
     }
 
     fn count_closed(&mut self, info: ClosedApp, ram: u64, vram: u64, reopen_later: bool) {

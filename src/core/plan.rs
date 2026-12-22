@@ -168,6 +168,18 @@ pub fn build(cl: &Classifier, t: &Tree, ctx: &Context) -> Plan {
         }
     }
 
+    // A launcher that started the game keeps its own helpers (Steam without its web helper just starts it again).
+    // Putting one of them on your close list still works.
+    for i in 0..e.len() {
+        if e[i].action != Action::Keep && e[i].category == Category::Launcher {
+            let started_it = |a: usize| e[a].category == Category::Launcher && e[a].action == Action::Keep;
+            if let Some(a) = t.ancestors(i).find(|a| started_it(*a)) {
+                e[i].reason = format!("Belongs to {}, which started the game", procs[a].name()).into();
+                e[i].action = Action::Keep;
+            }
+        }
+    }
+
     // 4. Group same-named parent/child processes and pick the top of each group.
     for i in 0..e.len() {
         if e[i].action == Action::Keep {
@@ -375,6 +387,25 @@ mod tests {
         s.add(2001, 2000, "steamwebhelper.exe");
         let p = with(&s, |c| c.add("steamwebhelper.exe", List::Close));
         assert_eq!((p.act(2000), p.act(2001)), (Keep, Close));
+    }
+
+    #[test]
+    fn launchers_and_tools_close_if_you_say_so_but_never_the_one_that_started_the_game() {
+        let mut s = FakeSystem::new();
+        s.add(2000, 1000, "steam.exe").window = true;
+        s.add(2001, 2000, "steamwebhelper.exe");
+        s.add(2002, 2000, "mygame.exe").window = true;
+        s.add(2003, 1000, "EpicGamesLauncher.exe").window = true;
+        s.add(2004, 1000, "MSIAfterburner.exe");
+        s.add(2005, 1000, "Lenovo Legion Toolkit.exe");
+        s.add(2006, 1000, "vgtray.exe");
+        let all = 2000..=2006;
+        assert!(plan(&s).plan.entries.iter().zip(&s.procs).all(|(e, p)| !all.contains(&p.pid) || p.pid == 2002 || e.action == Keep));
+        let c = Config { keep_launchers: false, keep_monitoring: false, keep_hardware_tools: false, ..Default::default() };
+        let p = build_with(&s, &c, 5000, &[2002]);
+        assert_eq!([2000, 2001, 2002].map(|i| p.act(i)), [Keep; 3]);
+        assert_eq!([2003, 2004, 2005].map(|i| p.act(i)), [Close; 3]);
+        assert_eq!(p.act(2006), Keep); // anti-cheat, always
     }
 
     #[test]
