@@ -4,6 +4,7 @@ pub mod control;
 pub mod gpu;
 pub mod instance;
 pub mod log;
+pub mod network;
 pub mod reg;
 pub mod scan;
 pub mod startup;

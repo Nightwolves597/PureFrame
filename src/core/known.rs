@@ -394,7 +394,7 @@ pub fn is_hardware(n: &str) -> bool {
     HARDWARE.contains(&n) || starts(n, HARDWARE_PREFIXES)
 }
 pub fn is_network(n: &str) -> bool {
-    NETWORK.contains(&n) || starts(n, NETWORK_PREFIXES)
+    NETWORK.contains(&n) || starts(n, NETWORK_PREFIXES) || super::services::is_wireless(n)
 }
 pub fn is_accessibility(n: &str) -> bool {
     ACCESSIBILITY.contains(&n)

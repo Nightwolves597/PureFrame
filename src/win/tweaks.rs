@@ -78,23 +78,12 @@ fn running_services() -> Vec<String> {
 
 const SERVICES_KEY: &str = r"SYSTEM\CurrentControlSet\Services";
 
-/// Whether a service is one of Windows' own, going by the files it runs from.
-fn is_windows_own(name: &str) -> bool {
-    let read = |path: &str, value: &str| Key::read(MACHINE, path).and_then(|k| k.string(value)).unwrap_or_default().to_lowercase();
-    let base = format!(r"{SERVICES_KEY}\{name}");
-    let image = read(&base, "ImagePath");
-    let in_windows = |p: &str| [r"%systemroot%\", r"%windir%\", r"c:\windows\"].iter().any(|w| p.starts_with(w));
-    // Other programs can also live inside svchost, so the file it loads counts too.
-    let dll = read(&format!(r"{base}\Parameters"), "ServiceDll");
-    image.contains(r"\svchost.exe") && (dll.is_empty() || (in_windows(&dll) && !dll.contains(r"\driverstore\")))
-}
-
 /// Which services to stop.
 pub struct Stopping<'a> {
     /// Your close list: services behind these exes stop too.
     pub close_list: &'a [String],
-    /// Everything Windows doesn't need, not only the ones known to be useless.
-    pub strip: bool,
+    /// The longer list of useless services too.
+    pub more: bool,
 }
 
 /// Stops services and reports each one the moment it's stopped, so a crash halfway can still be undone.
@@ -103,7 +92,7 @@ pub fn stop_services(how: &Stopping, mut stopped: impl FnMut(&str)) {
     let yours = services_of(how.close_list);
     let mut left: Vec<String> = running_services();
     left.retain(|n| {
-        services::extra(n).is_some() || yours.iter().any(|y| y.eq_ignore_ascii_case(n)) || (how.strip && !services::needed(n) && is_windows_own(n))
+        !services::locked(n) && (services::useless(n).is_some() || (how.more && services::more(n).is_some()) || yours.iter().any(|y| y.eq_ignore_ascii_case(n)))
     });
     let mut done: Vec<String> = vec![];
     // One service can hold up another, so what's left is tried again once those are gone.
@@ -120,7 +109,7 @@ pub fn stop_services(how: &Stopping, mut stopped: impl FnMut(&str)) {
                 return true;
             }
             stopped(name);
-            done.push(match services::extra(name) {
+            done.push(match services::useless(name).or(services::more(name)) {
                 Some(what) => what.into(),
                 None => name.clone(),
             });
@@ -139,7 +128,7 @@ pub fn stop_services(how: &Stopping, mut stopped: impl FnMut(&str)) {
 /// Stops services a game never needs that came back by themselves (Windows Update likes to).
 pub fn stop_again(mut stopped: impl FnMut(&str)) {
     let Some(m) = Sc::manager().filter(|_| *ELEVATED) else { return };
-    for name in running_services().iter().filter(|n| services::extra(n).is_some()) {
+    for name in running_services().iter().filter(|n| services::useless(n).is_some()) {
         let Some(s) = m.open(name, STOP_AND_UNDO) else { continue };
         let mut st = s.status();
         if st.dwControlsAccepted & SERVICE_ACCEPT_STOP != 0 && !s.others_need_it() && unsafe { ControlService(s.0, SERVICE_CONTROL_STOP, &mut st) } != 0 {

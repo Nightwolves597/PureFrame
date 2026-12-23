@@ -50,7 +50,7 @@ pub static ITEMS: &[Item] = &[
 
     Section("Windows, while you play"),
     Toggle("Pause Windows services", "Search indexing, telemetry, Windows Update, printing and more. Needs admin.", |c| &mut c.stop_windows_services),
-    Toggle("Stop everything Windows doesn't need", "Only what keeps Windows, sound, internet, input, security and game services working stays. The services need admin.", |c| &mut c.strip_windows),
+    Toggle("Stop more of Windows", "Windows AI, mail sync, contacts, scanners and other small ones. Wi-Fi, Bluetooth and network are never touched.", |c| &mut c.strip_windows),
     Toggle("Close the taskbar and desktop too", "Open folders close, and the Windows key and volume keys may stop working until the game ends. Ctrl+Alt+Shift+B brings it all back.", |c| &mut c.close_taskbar),
     Toggle("Turn off transparency and animations", "Less work for the graphics card.", |c| &mut c.turn_off_visual_effects),
     Toggle("Pause Game Bar's background recording", "It keeps a rolling video on your graphics card. Clips you start yourself still work.", |c| &mut c.pause_game_recording),

@@ -5,13 +5,14 @@
 use crate::core::config::{Enforce, GamePriority, List, PowerMode};
 use crate::core::detect::{Detector, Game};
 use crate::core::plan::{build, Plan, Tree};
+use crate::core::services::ConnectionWatch;
 use crate::core::session::{reopen_order, ClosedApp, PriorityChange, ProcRef, Session};
 use crate::core::{bytes, known, Action, Category, Classifier, Config, Context, Foreground, Key, Proc};
 use crate::log;
 use crate::win::gpu::Gpu;
 use crate::win::scan::{self, Scanner, Window};
 use crate::win::system::System;
-use crate::win::{control, now_filetime, taskbar, tweaks, CONFIG_FILE, SESSION_FILE};
+use crate::win::{control, network, now_filetime, taskbar, tweaks, CONFIG_FILE, SESSION_FILE};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -185,6 +186,9 @@ struct Worker {
     leaving_windows: bool,
     /// When services that came back were last stopped again.
     services_checked: Instant,
+    connection: ConnectionWatch,
+    /// The connection dropped during this game, so services are left alone until the next one.
+    hands_off: bool,
     visible: bool,
     reads: u32,
     last_full: Option<Instant>,
@@ -215,6 +219,8 @@ impl Worker {
             detection_off_until: None,
             leaving_windows: false,
             services_checked: Instant::now(),
+            connection: ConnectionWatch::default(),
+            hands_off: false,
             visible: false,
             reads: 0,
             last_full: None,
@@ -364,6 +370,7 @@ impl Worker {
         if self.session.is_some() {
             self.track_games(front, now);
             self.enforce();
+            self.watch_connection();
             self.stop_services_again();
         } else if self.detection_off_until.is_none_or(|t| now > t) {
             let found = self.detect(front, now);
@@ -396,6 +403,8 @@ impl Worker {
         memory.update();
         let used_before = memory.ram_total - memory.ram_free;
         self.services_checked = Instant::now();
+        self.connection = ConnectionWatch::new(network::connected());
+        self.hands_off = false;
         let manual = games.is_empty();
         let name = games.first().map_or("Manual boost".to_string(), |g| g.name.clone());
         self.session = Some(Session {
@@ -705,7 +714,7 @@ impl Worker {
         }
         if cfg.stop_windows_services {
             if *control::ELEVATED {
-                tweaks::stop_services(&tweaks::Stopping { close_list: cfg.list(List::Close), strip: cfg.strip_windows }, |name| {
+                tweaks::stop_services(&tweaks::Stopping { close_list: cfg.list(List::Close), more: cfg.strip_windows }, |name| {
                     self.with(|s| s.stopped_services.push(name.into()));
                     self.save();
                 });
@@ -823,10 +832,25 @@ impl Worker {
         }
     }
 
+    /// If Wi-Fi or the cable's connection goes away during a boost, it gets everything back right then, just in case.
+    fn watch_connection(&mut self) {
+        if self.session.is_none() || self.hands_off || !self.connection.lost(&network::connected()) {
+            return;
+        }
+        self.hands_off = true;
+        let services = self.session.as_ref().map(|s| s.stopped_services.clone()).unwrap_or_default();
+        log!("The internet connection dropped during the game");
+        if !services.is_empty() {
+            log!("Started {} again, in case that's why", count(tweaks::start_services(&services), "Windows service"));
+            self.with(|s| s.stopped_services.clear());
+            self.save();
+        }
+    }
+
     /// Windows Update and a few others start themselves again after a while.
     fn stop_services_again(&mut self) {
         let c = &self.cl.cfg;
-        if self.session.is_none() || !c.stop_windows_services || c.enforce == Enforce::Off || self.services_checked.elapsed() < Duration::from_secs(120) {
+        if self.session.is_none() || self.hands_off || !c.stop_windows_services || c.enforce == Enforce::Off || self.services_checked.elapsed() < Duration::from_secs(120) {
             return;
         }
         self.services_checked = Instant::now();

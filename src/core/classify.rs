@@ -72,7 +72,7 @@ impl Classifier {
         } else if known::is_hardware(n) {
             (Hardware, "Audio, input, cooling or RGB")
         } else if known::is_network(n) {
-            (Network, "VPN or network tool")
+            (Network, "Internet, Bluetooth or VPN")
         } else if known::is_accessibility(n) {
             (Accessibility, "Accessibility tool")
         } else if known::is_streaming(n) {

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.2.1 (2026-12-23)
+
+**If you have 2.2.0, please update.**
+
+**Fixed**
+- **Wi-Fi and Bluetooth are never touched.** 2.2.0 stopped every Windows service it didn't know to be needed, and that could include small ones that belong to Wi-Fi Direct, Bluetooth and finding devices. One person's network adapter stopped working after using it. Now it's the other way around: only services on [a checked list of useless ones](src/core/services.rs) stop, and anything that isn't on it keeps running.
+- Internet and Bluetooth services, including the ones from Intel, Realtek, MediaTek and Killer, are locked. Not even your own close list can stop them.
+- The Windows network troubleshooter works during a game again.
+
+**New**
+- If your connection drops during a game, PureFrame starts every Windows service it had stopped right away and leaves them alone until the next game.
+
+If your Wi-Fi is missing after 2.2.0, restart your PC. Services are only stopped, never disabled, so Windows starts them again.
+
 ## 2.2.0 (2026-12-23)
 
 **New**

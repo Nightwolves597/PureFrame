@@ -42,7 +42,13 @@ try {
     $hadBar = Taskbar
     Write-Host "Taskbar at the start: $hadBar"
     if (-not $hadBar) { Start-Process explorer.exe; Write-Host "Started one: $(WaitFor { Taskbar } 30)"; Start-Sleep 10 }
+    # Internet and Bluetooth parts that aren't always on by themselves on a test machine.
+    foreach ($n in 'WlanSvc', 'bthserv', 'WFDSConMgrSvc', 'DevQueryBroker', 'DeviceAssociationService', 'DPS', 'SSDPSRV', 'fdPHost', 'NcbService', 'Netman', 'RmSvc') {
+        Start-Service $n -ErrorAction SilentlyContinue
+    }
+    Start-Sleep 2
     $before = Services
+    $net = @($before | Where-Object { $_ -match '^(WlanSvc|bthserv|WFDSConMgrSvc|DevQueryBroker|DeviceAssociationService|DPS|SSDPSRV|NcbService|RmSvc|Dhcp|Dnscache|nsi|netprofm|Wcmsvc|iphlpsvc|CDPSvc|CDPUserSvc.*|BluetoothUserService.*)$' })
     $sound = 'Audiosrv', 'AudioEndpointBuilder' | Where-Object { $_ -in $before }
     $security = 'WinDefend', 'mpssvc', 'BFE' | Where-Object { $_ -in $before }
 
@@ -64,6 +70,8 @@ try {
     Write-Host "RAM in use: $usedBefore MB -> $usedDuring MB"
     Get-CimInstance Win32_Process | Sort-Object WorkingSetSize -Descending | Select-Object -First 25 Name, SessionId, @{ n = 'MB'; e = { [int]($_.WorkingSetSize / 1MB) } } | Format-Table | Out-String | Write-Host
     Check 'services were stopped' ($gone.Count -ge 5)
+    $cut = @($net | Where-Object { $_ -in $gone })
+    Check "internet and Bluetooth services were left alone ($($net -join ', '))" ($net.Count -ge 6 -and -not $cut)
     Check 'the taskbar is closed' (-not (Taskbar))
     Check 'internet works' (Online)
     Check "sound still runs ($($sound -join ', '))" (-not ($sound | Where-Object { $_ -notin $during }))
