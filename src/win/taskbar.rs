@@ -1,20 +1,24 @@
 //! Closing Explorer during a game: the taskbar, the desktop and any open folders. A second, tiny copy of PureFrame waits
 //! next to it, so if PureFrame ever dies in the middle of a game, you still get your desktop back.
 
-use super::control::{remember_user, run, run_as_self};
-use super::scan::pid_of;
+use super::control::{remember_user, run, run_as_self, terminate};
+use super::scan::{pid_of, Scanner};
 use super::{wide, Handle, OWN_EXE};
 use crate::log;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::WAIT_TIMEOUT;
+use windows_sys::Win32::Foundation::{HWND, WAIT_TIMEOUT};
 use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
-use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, IsWindowVisible, PostMessageW, WM_USER};
+use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, IsHungAppWindow, IsWindowVisible, PostMessageW, WM_USER};
 
 /// What the taskbar's own hidden "Exit Explorer" command sends. Explorer saves its settings and leaves, and Windows
 /// doesn't start it again like it would after a crash.
 const EXIT_EXPLORER: u32 = WM_USER + 436;
 
-fn find(class: &str) -> windows_sys::Win32::Foundation::HWND {
+/// The Explorer that was asked to leave. It can take its time, and until it's gone its taskbar doesn't count.
+static LEAVING: AtomicU32 = AtomicU32::new(0);
+
+fn find(class: &str) -> HWND {
     unsafe { FindWindowW(wide(class).as_ptr(), std::ptr::null()) }
 }
 
@@ -22,14 +26,31 @@ pub fn is_open() -> bool {
     !find("Shell_TrayWnd").is_null()
 }
 
-/// Returns whether it's closed now.
+/// There, on the screen, and answering.
+fn works() -> bool {
+    let bar = find("Shell_TrayWnd");
+    !bar.is_null() && unsafe { IsWindowVisible(bar) != 0 && IsHungAppWindow(bar) == 0 }
+}
+
+fn is_copying() -> bool {
+    let w = find("OperationStatusWindow");
+    !w.is_null() && unsafe { IsWindowVisible(w) } != 0
+}
+
+/// Whether a program ended within the time given.
+fn ended(pid: u32, wait: Duration) -> bool {
+    let h = Handle::new(unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) });
+    h.is_none_or(|h| unsafe { WaitForSingleObject(h.0, wait.as_millis() as u32) } != WAIT_TIMEOUT)
+}
+
+/// Returns whether Explorer was asked to leave. From then on the taskbar has to be brought back, even if it's still
+/// there right now: a slow Explorer can need longer than anyone wants to wait.
 pub fn close() -> bool {
     let bar = find("Shell_TrayWnd");
     if bar.is_null() {
         return false;
     }
-    let copying = find("OperationStatusWindow");
-    if !copying.is_null() && unsafe { IsWindowVisible(copying) } != 0 {
+    if is_copying() {
         log!("The taskbar stays: Explorer is copying files, and closing it would stop that");
         return false;
     }
@@ -40,30 +61,64 @@ pub fn close() -> bool {
         return false;
     }
     std::thread::sleep(Duration::from_millis(500)); // the guard looks at Explorer before it's gone
-    unsafe {
-        let h = Handle::new(OpenProcess(PROCESS_SYNCHRONIZE, 0, explorer));
-        PostMessageW(bar, EXIT_EXPLORER, 0, 0);
-        match h {
-            Some(h) => _ = WaitForSingleObject(h.0, 6000),
-            None => std::thread::sleep(Duration::from_secs(2)),
-        }
-    }
-    let closed = !is_open();
-    log!("{}", if closed { "Closed the taskbar and desktop until the game ends" } else { "The taskbar didn't close, so it stays" });
-    closed
+    LEAVING.store(explorer, Ordering::Relaxed);
+    unsafe { PostMessageW(bar, EXIT_EXPLORER, 0, 0) };
+    ended(explorer, Duration::from_secs(6));
+    log!("{}", if is_open() { "Asked the taskbar and desktop to close, they're taking their time" } else { "Closed the taskbar and desktop until the game ends" });
+    true
 }
 
-/// Starts Explorer again if it isn't there, and waits for the taskbar.
+/// Brings the taskbar back and makes sure it stays. Tries a few ways, because starting Explorer can fail or only open
+/// a folder. Returns whether it's there.
 pub fn open() -> bool {
-    if is_open() {
-        return true;
+    let leaving = LEAVING.swap(0, Ordering::Relaxed);
+    if leaving != 0 && is_open() && pid_of(find("Shell_TrayWnd")) == leaving {
+        ended(leaving, Duration::from_secs(10));
     }
-    let started = run("explorer.exe", "");
-    let end = Instant::now() + Duration::from_secs(15);
-    while started && !is_open() && Instant::now() < end {
+    let explorer = format!(r"{}\explorer.exe", std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into()));
+    for attempt in 0..4 {
+        if settled(Duration::from_secs(if attempt == 0 { 1 } else { 10 })) {
+            if attempt > 1 {
+                log!("The taskbar is back after {attempt} tries");
+            }
+            return true;
+        }
+        if is_open() {
+            continue; // it's starting, give it more time
+        }
+        if attempt >= 2 && !is_copying() {
+            end_leftovers();
+        }
+        // The last way is without the normal user's rights, in case those are the problem.
+        if attempt < 3 { run(&explorer, "") } else { run_as_self(&explorer, "") };
+    }
+    settled(Duration::from_secs(10))
+}
+
+/// Waits until the taskbar works, and still does a moment later.
+fn settled(at_most: Duration) -> bool {
+    let end = Instant::now() + at_most;
+    loop {
+        if works() {
+            std::thread::sleep(Duration::from_millis(700));
+            if works() {
+                return true;
+            }
+        }
+        if Instant::now() >= end {
+            return false;
+        }
         std::thread::sleep(Duration::from_millis(200));
     }
-    is_open()
+}
+
+/// Ends Explorers that run without a taskbar. While one is there, starting another may only hand over to it.
+fn end_leftovers() {
+    let procs = Scanner::default().scan(&Default::default(), &mut false);
+    let session = procs.iter().find(|p| p.pid == std::process::id()).map(|p| p.session);
+    for p in procs.iter().filter(|p| Some(p.session) == session && p.lower() == "explorer.exe") {
+        terminate(p.key());
+    }
 }
 
 /// The second copy: waits for the first one to end, however that happens.
@@ -76,13 +131,13 @@ pub fn guard(pid: u32) {
         while unsafe { WaitForSingleObject(h.0, 2000) } == WAIT_TIMEOUT {
             was_closed |= !is_open();
             // It's back, or it never closed: nothing left to guard.
-            if is_open() && (was_closed || started.elapsed() > Duration::from_secs(20)) {
+            if works() && (was_closed || started.elapsed() > Duration::from_secs(180)) {
                 return;
             }
         }
     }
     std::thread::sleep(Duration::from_secs(1));
-    if !is_open() {
+    if !works() {
         log!("PureFrame stopped in the middle of a game. Bringing the taskbar and desktop back.");
         open();
     }

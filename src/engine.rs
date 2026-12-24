@@ -7,6 +7,7 @@ use crate::core::detect::{Detector, Game};
 use crate::core::plan::{build, Plan, Tree};
 use crate::core::services::ConnectionWatch;
 use crate::core::session::{reopen_order, ClosedApp, PriorityChange, ProcRef, Session};
+use crate::core::update::Update;
 use crate::core::{bytes, known, Action, Category, Classifier, Config, Context, Foreground, Key, Proc};
 use crate::log;
 use crate::win::gpu::Gpu;
@@ -45,6 +46,8 @@ pub enum Event {
     Boost(Option<String>),
     /// A [`Command::CloseNow`] is done, whether it worked or not.
     CloseDone(String),
+    /// How far looking for a new version is. Comes from the updater, not the engine.
+    Update(Update),
 }
 
 /// All processes with the same exe name, added up.
@@ -110,13 +113,13 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// `tell` is called on the engine's thread.
-    pub fn start(cfg: Config, tell: impl Fn(Event) + Send + 'static) -> Engine {
+    /// `tell` is called on the engine's thread. Games started before `not_before` (a FILETIME) aren't boosted.
+    pub fn start(cfg: Config, not_before: Option<i64>, tell: impl Fn(Event) + Send + 'static) -> Engine {
         let (tx, rx) = channel();
         std::thread::Builder::new()
             .name("engine".into())
             .stack_size(512 << 10)
-            .spawn(move || Worker::new(cfg, Box::new(tell)).run(rx))
+            .spawn(move || Worker::new(cfg, not_before, Box::new(tell)).run(rx))
             .expect("Windows couldn't start a thread");
         Engine { tx }
     }
@@ -189,6 +192,11 @@ struct Worker {
     connection: ConnectionWatch,
     /// The connection dropped during this game, so services are left alone until the next one.
     hands_off: bool,
+    /// The taskbar was closed and isn't back yet.
+    taskbar_owed: bool,
+    taskbar_tried: Instant,
+    /// Set when you opened PureFrame yourself: games that were already running then are left alone.
+    not_before: Option<i64>,
     visible: bool,
     reads: u32,
     last_full: Option<Instant>,
@@ -196,7 +204,7 @@ struct Worker {
 }
 
 impl Worker {
-    fn new(cfg: Config, tell: Box<dyn Fn(Event) + Send>) -> Worker {
+    fn new(cfg: Config, not_before: Option<i64>, tell: Box<dyn Fn(Event) + Send>) -> Worker {
         Worker {
             tell,
             cl: Classifier::new(&cfg),
@@ -221,6 +229,9 @@ impl Worker {
             services_checked: Instant::now(),
             connection: ConnectionWatch::default(),
             hands_off: false,
+            taskbar_owed: false,
+            taskbar_tried: Instant::now(),
+            not_before,
             visible: false,
             reads: 0,
             last_full: None,
@@ -270,10 +281,13 @@ impl Worker {
         match c {
             Command::SetConfig(cfg) => self.cl = Classifier::new(&cfg),
             Command::BoostNow => self.manual_boost(),
-            Command::Restore => self.user_restore(),
+            Command::Restore if self.session.is_some() => self.user_restore(),
             Command::SkipReopening => self.skip_reopening(),
             Command::CloseNow(name) => self.close_now(&name),
             Command::Hotkey if self.session.is_some() => self.user_restore(),
+            // The way out if the taskbar is ever missing.
+            Command::Hotkey | Command::Restore if !taskbar::is_open() => self.bring_taskbar_back(),
+            Command::Restore => {}
             Command::Hotkey => {
                 self.scan(true);
                 let front = scan::foreground().and_then(|f| self.procs.iter().find(|p| p.pid == f.pid)).cloned();
@@ -342,6 +356,9 @@ impl Worker {
 
     fn tick(&mut self) {
         let now = Instant::now();
+        if self.taskbar_owed && self.session.is_none() && self.taskbar_tried.elapsed() > Duration::from_secs(10) {
+            self.bring_taskbar_back();
+        }
         let front = scan::foreground();
         let check_gpu = self.session.is_none() && self.worth_reading_gpu(front);
         let gpu = self.visible || check_gpu;
@@ -372,8 +389,18 @@ impl Worker {
             self.enforce();
             self.watch_connection();
             self.stop_services_again();
-        } else if self.detection_off_until.is_none_or(|t| now > t) {
-            let found = self.detect(front, now);
+        } else if self.cl.cfg.auto_boost && self.detection_off_until.is_none_or(|t| now > t) {
+            let mut found = self.detect(front, now);
+            if let Some(opened) = self.not_before {
+                found.retain(|g| {
+                    let new = g.key.1 >= opened;
+                    if !new {
+                        log!("{} was already running when you opened PureFrame, so it's left alone. Press Boost now to boost it.", g.name);
+                        self.ignored.insert(g.key);
+                    }
+                    new
+                });
+            }
             if !found.is_empty() {
                 self.begin_boost(found);
             }
@@ -727,8 +754,9 @@ impl Worker {
         if cfg.close_taskbar && playing {
             self.with(|s| s.taskbar_closed = true); // saved first, in case something goes wrong right after
             self.save();
-            let closed = taskbar::close();
-            self.with(|s| s.taskbar_closed = closed);
+            let closing = taskbar::close();
+            self.with(|s| s.taskbar_closed = closing);
+            self.save();
         }
     }
 
@@ -898,8 +926,9 @@ impl Worker {
         }
 
         // Before anything else comes back: apps are opened with its help.
-        if s.taskbar_closed && !self.leaving_windows && !taskbar::open() {
-            log!("Couldn't bring the taskbar back. Press Ctrl+Shift+Esc, choose Run new task and type explorer");
+        self.taskbar_owed |= s.taskbar_closed;
+        if self.taskbar_owed && !self.leaving_windows {
+            self.bring_taskbar_back();
         }
 
         self.game_gone = None;
@@ -958,11 +987,26 @@ impl Worker {
         app.path.as_ref().is_some_and(|p| self.procs.iter().any(|x| x.path_lower() == Some(p.to_lowercase().as_str())))
     }
 
+    /// If it doesn't work, it's tried again every 10 seconds until it does.
+    fn bring_taskbar_back(&mut self) {
+        self.taskbar_owed = !taskbar::open();
+        self.taskbar_tried = Instant::now();
+        if self.taskbar_owed {
+            log!("The taskbar isn't back yet, trying again in a moment. You can also press Ctrl+Shift+Esc, choose Run new task and type explorer");
+        } else if self.session.is_none() && self.returning.is_none() {
+            let _ = std::fs::remove_file(&*SESSION_FILE);
+        }
+    }
+
     fn finish_returning(&mut self, r: Returning) {
         if !r.services.is_empty() {
             log!("Started {} again", count(tweaks::start_services(&r.services), "Windows service"));
         }
-        let _ = std::fs::remove_file(&*SESSION_FILE);
+        if self.taskbar_owed {
+            let _ = Session { taskbar_closed: true, ..Default::default() }.save(&SESSION_FILE);
+        } else {
+            let _ = std::fs::remove_file(&*SESSION_FILE);
+        }
         let msg = format!("Resumed {}, reopened {}.", count(r.resumed, "paused process"), count(r.opened, "app"));
         log!("Everything's back. {msg}");
         if self.cl.cfg.show_notifications {
@@ -997,7 +1041,7 @@ impl Worker {
     /// If PureFrame dies halfway, the next start carries on from here.
     fn save_returning(&self) {
         if let Some(r) = &self.returning {
-            let s = Session { closed: r.apps.iter().cloned().collect(), stopped_services: r.services.clone(), ..Default::default() };
+            let s = Session { closed: r.apps.iter().cloned().collect(), stopped_services: r.services.clone(), taskbar_closed: self.taskbar_owed, ..Default::default() };
             if let Err(e) = s.save(&SESSION_FILE) {
                 log!("Couldn't save what to put back later: {e}");
             }

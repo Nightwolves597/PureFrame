@@ -121,9 +121,10 @@ try {
     Check 'stand-in app runs' (WaitFor { Get-Process pffakeapp -ErrorAction SilentlyContinue } 20)
     $pf = Start-Process $Exe -PassThru
     Check 'dashboard opens' (WaitFor { $null -ne (Window 'PureFrame') } 40)
-    Check 'automatic start is on by itself' (WaitFor { (TaskExe) -eq $Exe } 20)
-    Start-Sleep 5; Shot '1-home'
+    Start-Sleep 6; Shot '1-home'
     $w = Window 'PureFrame'
+    Check 'opening it does not turn on automatic start' (-not (TaskExe) -and -not (Get-ItemProperty $run).PureFrame)
+    Check 'saying yes does' ((Click $w 'Yes, start it') -and (WaitFor { (TaskExe) -eq $Exe } 20))
     Check 'turning automatic start off works' ((Click $w 'Start with Windows') -and (WaitFor { -not (TaskExe) } 15))
     Check 'and on again' ((Click $w 'Start with Windows') -and (WaitFor { (TaskExe) -eq $Exe } 15))
     foreach ($p in 'Usage', 'Your lists', 'Settings', 'Activity') { Check "$p page opens" (Click $w $p); Start-Sleep 2; Shot "2-$($p.ToLower().Replace(' ', '-'))" }

@@ -65,6 +65,7 @@ pub static ITEMS: &[Item] = &[
     Toggle("Move paused apps out of RAM", "Windows brings it back when they resume.", |c| &mut c.trim_paused_apps_memory),
 
     Section("Finding games"),
+    Toggle("Boost automatically", "Off: nothing happens until you press Boost now or Ctrl+Alt+Shift+B.", |c| &mut c.auto_boost),
     Toggle("Find games by itself", "Off: only programs on your Games list start a boost.", |c| &mut c.auto_detect_games),
     Toggle("Installed by a game store", "Steam, Epic, GOG, Xbox, Riot, EA, Ubisoft and more.", |c| &mut c.use_library_folders),
     Toggle("Recognized by Windows", "The list Game Bar and Game Mode use.", |c| &mut c.use_windows_game_list),
@@ -73,6 +74,7 @@ pub static ITEMS: &[Item] = &[
     Number("How hard it has to work", "", "%", 5, 100, 5, |c| &mut c.fullscreen_gpu_threshold),
 
     Section("PureFrame"),
+    Toggle("Look for updates once a day", "Asks GitHub for the newest version when you open this window. Off: only when you press Check for updates.", |c| &mut c.check_for_updates),
     Toggle("Show notifications", "", |c| &mut c.show_notifications),
     Toggle("Stay in the tray when I open it", "Starting with Windows is always hidden, whatever this says.", |c| &mut c.start_minimized),
 ];

@@ -28,7 +28,7 @@ It closes programs, so that's a fair question.
 - **Unsaved work isn't thrown away.** Apps with a window are closed like clicking their X. If one asks to save, it's paused instead of closed. Forcing apps to close is off unless you turn it on or put an app on your "Always close" list.
 - **It never touches** Wi-Fi, Bluetooth, antivirus, Windows Defender, anti-cheat, drivers, VPNs, accessibility tools or Windows itself. It doesn't read or change your game.
 - **Everything it changes is written down and undone after.** That's transparency, window animations, power mode, Game Bar's background recording, process priorities and, only as admin, Windows services. [This file](src/core/services.rs) lists every one it can stop. Services are stopped, never disabled. If PureFrame or your PC crashes mid-game, the next start puts it all back.
-- **It never goes online.** No account, no telemetry, no update check. It only looks at whether your connection is still up, so it can back off if it drops.
+- **It only goes online to update.** That's when you press **Check for updates**, or once a day if you turn that on. It asks GitHub for the newest version and sends nothing about you or your PC. No account, no telemetry. The download has to match the checksum GitHub published, or it's thrown away.
 - **Windows may warn you when you first run it.** That's because the file isn't signed with a paid certificate, not because something was found in it. The code is all here, and the downloads are built from it by [GitHub Actions](../../actions), where every version has to pass a test that runs the app on a real Windows machine.
 - **To remove it,** turn off **Start with Windows**, choose Exit in the tray menu and delete the file. Settings and logs are in `%APPDATA%\PureFrame` and `%LOCALAPPDATA%\PureFrame`.
 
@@ -89,9 +89,9 @@ The plan is built from the process tree, not just names:
 
 1. Download `PureFrame-<version>-win-x64.exe` from the [Releases](../../releases) page (`win-arm64.exe` for ARM PCs).
 2. Run it. Nothing to install.
-3. That's it. From then on it starts with Windows, hidden in the tray, and boosts every game on its own. The switch for that is at the bottom left.
+3. That's it. While it's open (also hidden in the tray) it boosts every game you start. It asks once if it should start with Windows. You can change both at the bottom left.
 
-To update, download the new version and open it. It replaces the old one by itself. Keep the file somewhere it can stay: automatic start opens it from there.
+To update, press **Check for updates** at the bottom left. (Or download the new version and open it: it replaces the old one by itself.) Keep the file somewhere it can stay: automatic start opens it from there.
 
 Windows SmartScreen may warn the first time because the exe isn't code-signed. Click **More info**, then **Run anyway**. The full source is here if you'd rather build it yourself.
 
@@ -143,7 +143,7 @@ src/win/        Everything that talks to Windows: scanning, GPU counters, pause/
 src/engine.rs   The background thread that ties it together
 src/ui/         The window: a small canvas and the pages drawn on it
 src/app.rs      Tray icon, hotkey, window and messages
-tests/          smoke.ps1 and bare.ps1 run the real app on Windows for every build, start to finish
+tests/          smoke.ps1, bare.ps1 and update.ps1 run the real app on Windows, start to finish
 ```
 
 ## Versions

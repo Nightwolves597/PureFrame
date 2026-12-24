@@ -2,6 +2,7 @@
 //! engine behind them.
 
 use crate::core::config::List;
+use crate::core::update::Update;
 use crate::core::{Category, Config};
 use crate::engine::{save_config, Command, Engine, Event};
 use crate::log;
@@ -11,10 +12,10 @@ use crate::ui::color;
 use crate::ui::settings::{Item, ITEMS};
 use crate::ui::view::{trim_exe, Act, Page, View};
 use crate::win::instance::{version_number, CONTROL_CLASS, MSG_QUIT, MSG_SHOW, MSG_VERSION, VERSION};
-use crate::win::{control, log as log_file, optional_fn, startup, wide, CONFIG_DIR, CONFIG_FILE, DATA_DIR, OWN_EXE};
+use crate::win::{control, log as log_file, now_filetime, optional_fn, startup, update, wide, CONFIG_DIR, CONFIG_FILE, DATA_DIR, OWN_EXE};
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -39,9 +40,11 @@ enum Later {
     TrayMenu,
     RowMenu(String),
     RestartAsAdmin,
+    /// The new version is downloaded: swap it in and start it.
+    TakeOver(String),
     Quit,
     CloseWindow(HWND),
-    Say(&'static str),
+    Say(String),
     Speak(accesskit_windows::QueuedEvents),
     Answer(Box<dyn FnOnce() -> isize>),
 }
@@ -56,6 +59,9 @@ struct App {
     boosting: Option<String>,
     auto_start: bool,
     note: bool,
+    update: Update,
+    /// When GitHub was last asked, so the daily look isn't more often than that.
+    update_asked: Option<Instant>,
     tray_ok: bool,
     taskbar_created: u32,
     hint_shown: bool,
@@ -87,21 +93,18 @@ impl Drop for Main {
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
 
-/// Runs until you exit. `hidden`: started by Windows. `show`: open the window whatever the settings say.
-pub fn run(hidden: bool, show: bool) {
+/// Runs until you exit. `hidden`: started by Windows. `show`: open the window whatever the settings say. `by_hand`: you
+/// opened it, so games that are already running are left alone.
+pub fn run(hidden: bool, show: bool, by_hand: bool) {
     dark_menus();
     let mut cfg = Config::load(&CONFIG_FILE);
     if !hidden {
         startup::follow_this_exe(); // opened by hand: this is the copy you want from now on
     }
-    let mut note = false;
-    if !cfg.asked_auto_start && !startup::running_from_temp() {
-        cfg.asked_auto_start = true;
-        note = !startup::is_on() && startup::set(true);
-        if note {
-            log!("PureFrame will start by itself when you sign in to Windows.");
-        }
-    }
+    update::clean_up();
+    // Opening it never switches this on. The window asks once.
+    let note = !hidden && !cfg.asked_auto_start && !startup::running_from_temp() && !startup::is_on();
+    cfg.asked_auto_start |= startup::is_on();
     save_config(&cfg);
 
     let control = unsafe {
@@ -112,7 +115,7 @@ pub fn run(hidden: bool, show: bool) {
     };
     let news: Arc<Mutex<Vec<Event>>> = Default::default();
     let (inbox, to) = (news.clone(), control as usize);
-    let engine = Engine::start(cfg.clone(), move |e| {
+    let engine = Engine::start(cfg.clone(), by_hand.then(now_filetime), move |e| {
         inbox.lock().unwrap().push(e);
         unsafe { PostMessageW(to as HWND, MSG_ENGINE, 0, 0) };
     });
@@ -130,6 +133,8 @@ pub fn run(hidden: bool, show: bool) {
         boosting: None,
         auto_start: startup::is_on(),
         note,
+        update: Update::Idle,
+        update_asked: None,
         tray_ok: false,
         taskbar_created,
         hint_shown: false,
@@ -233,7 +238,8 @@ fn dispatch(f: impl FnOnce(&mut App, &mut Vec<Later>) -> Option<LRESULT>) -> Opt
             Later::CloseWindow(h) => unsafe {
                 DestroyWindow(h);
             },
-            Later::Say(text) => message_box(text),
+            Later::Say(text) => message_box(&text),
+            Later::TakeOver(new) => take_over(&new),
             Later::Speak(e) => e.raise(),
             Later::Answer(f) => r = Some(f()),
         }
@@ -291,6 +297,7 @@ fn tray_menu() {
         add(0, "", 0);
         add(4, "Settings", 0);
         add(5, "Start with Windows", if auto { MF_CHECKED } else { 0 });
+        add(7, "Check for updates", 0);
         add(0, "", 0);
         add(6, "Exit", 0);
     });
@@ -305,6 +312,10 @@ fn tray_menu() {
             }
             5 => a.toggle_auto_start(later),
             6 => later.push(Later::Quit),
+            7 => {
+                a.open();
+                a.look_for_update();
+            }
             _ => {}
         }
         None
@@ -394,6 +405,19 @@ fn restart_as_admin() {
     }
 }
 
+fn take_over(new: &str) {
+    if update::take_over(new) {
+        log!("Restarting as the new version...");
+        quit();
+    } else {
+        let _ = std::fs::remove_file(new);
+        dispatch(|a, _| {
+            a.set_update(Update::Failed("Windows didn't let PureFrame replace its own file. Download the new version by hand instead".into()));
+            None
+        });
+    }
+}
+
 fn quit() {
     log!("PureFrame is closing.");
     APP.with(|a| {
@@ -412,7 +436,7 @@ fn quit() {
 impl App {
     fn control_message(&mut self, msg: u32, w: WPARAM, l: LPARAM, later: &mut Vec<Later>) -> Option<LRESULT> {
         match msg {
-            MSG_ENGINE => self.read_news(),
+            MSG_ENGINE => self.read_news(later),
             MSG_TRAY => match l as u32 {
                 WM_LBUTTONUP => self.open(),
                 WM_RBUTTONUP | WM_CONTEXTMENU => later.push(Later::TrayMenu),
@@ -440,7 +464,7 @@ impl App {
         Some(0)
     }
 
-    fn read_news(&mut self) {
+    fn read_news(&mut self, later: &mut Vec<Later>) {
         let news = std::mem::take(&mut *self.news.lock().unwrap());
         for n in news {
             match n {
@@ -448,6 +472,17 @@ impl App {
                 Event::Boost(b) => {
                     self.boosting = b;
                     self.add_tray_icon(); // new tooltip
+                }
+                Event::Update(Update::Ready(new)) if self.boosting.is_some() => {
+                    // A game started during the download.
+                    let _ = std::fs::remove_file(new);
+                    self.set_update(Update::Failed("A game is running. Update after you close it".into()));
+                }
+                Event::Update(u) => {
+                    if let Update::Ready(new) = &u {
+                        later.push(Later::TakeOver(new.clone()));
+                    }
+                    self.set_update(u);
                 }
                 Event::CloseDone(name) => {
                     if let Some(m) = &mut self.main {
@@ -548,7 +583,7 @@ impl App {
             );
             SendMessageW(edit, EM_SETCUEBANNER, 1, wide("File name, like discord.exe").as_ptr() as isize);
             let mut view = View::new(self.cfg.clone(), *control::ELEVATED, self.auto_start, icon((30.0 * scale) as i32));
-            (view.note, view.log) = (self.note, log_file::recent());
+            (view.note, view.log, view.update) = (self.note, log_file::recent(), self.update.clone());
             self.main = Some(Main {
                 hwnd,
                 view,
@@ -564,6 +599,73 @@ impl App {
             ShowWindow(hwnd, SW_SHOWNORMAL);
             SetForegroundWindow(hwnd);
         }
+        if self.cfg.check_for_updates && self.update_asked.is_none_or(|t| t.elapsed() > Duration::from_secs(24 * 3600)) {
+            self.look_for_update();
+        }
+    }
+
+    fn set_update(&mut self, u: Update) {
+        match &u {
+            Update::Available(r) => log!("Version {} is out.", r.version),
+            Update::Latest => log!("You have the latest version ({VERSION})."),
+            Update::Failed(why) => log!("The update didn't work: {why}."),
+            _ => {}
+        }
+        if let Some(m) = &mut self.main {
+            m.view.update = u.clone();
+        }
+        self.update = u;
+        self.repaint();
+    }
+
+    /// Does the slow part of an update next to everything else, and reports back like the engine does.
+    fn in_background(&self, f: impl FnOnce(&dyn Fn(Update)) + Send + 'static) {
+        let (inbox, to) = (self.news.clone(), self.control as usize);
+        std::thread::spawn(move || {
+            f(&|u| {
+                inbox.lock().unwrap().push(Event::Update(u));
+                unsafe { PostMessageW(to as HWND, MSG_ENGINE, 0, 0) };
+            })
+        });
+    }
+
+    fn look_for_update(&mut self) {
+        if self.update.is_busy() {
+            return;
+        }
+        self.update_asked = Some(Instant::now());
+        self.set_update(Update::Checking);
+        self.in_background(|tell| {
+            tell(match update::check(VERSION) {
+                Ok(Some(r)) => Update::Available(r),
+                Ok(None) => Update::Latest,
+                Err(why) => Update::Failed(why),
+            })
+        });
+    }
+
+    fn press_update(&mut self, later: &mut Vec<Later>) {
+        let Update::Available(r) = self.update.clone() else { return self.look_for_update() };
+        if self.boosting.is_some() {
+            later.push(Later::Say("A game is being boosted. Update after you close it, so nothing changes while you play.".into()));
+            return;
+        }
+        log!("Downloading version {}...", r.version);
+        self.set_update(Update::Downloading(0));
+        self.in_background(move |tell| {
+            let mut last = 0;
+            let done = update::download(&r, |now, total| {
+                let p = (now * 100 / total.max(now).max(1)) as u8;
+                if p >= last + 5 {
+                    last = p;
+                    tell(Update::Downloading(p));
+                }
+            });
+            tell(match done {
+                Ok(new) => Update::Ready(new),
+                Err(why) => Update::Failed(why),
+            })
+        });
     }
 
     fn tell_visible(&mut self, v: bool) {
@@ -598,13 +700,14 @@ impl App {
         if worked {
             log!("{}", if on { "PureFrame will start by itself when you sign in to Windows." } else { "PureFrame won't start by itself anymore." });
         } else {
-            later.push(Later::Say(if on {
+            later.push(Later::Say(String::from(if on {
                 "Windows didn't let PureFrame turn this on."
             } else {
                 "This was turned on as admin, so turning it off needs admin too. Click Restart as admin, then try again."
-            }));
+            })));
         }
         self.note = false;
+        self.change(|c| c.asked_auto_start = true);
         if let Some(m) = &mut self.main {
             (m.view.auto_start, m.view.note) = (self.auto_start, false);
         }
@@ -618,6 +721,8 @@ impl App {
             Act::Restore => self.engine.send(Command::Restore),
             Act::SkipReopening => self.engine.send(Command::SkipReopening),
             Act::AutoStart => self.toggle_auto_start(later),
+            Act::AutoBoost => self.change(|c| c.auto_boost ^= true),
+            Act::Update => self.press_update(later),
             Act::Admin => later.push(Later::RestartAsAdmin),
             Act::Close(name) => {
                 if let Some(m) = &mut self.main {
@@ -660,6 +765,7 @@ impl App {
             }
             Act::CloseNote => {
                 self.note = false;
+                self.change(|c| c.asked_auto_start = true);
                 if let Some(m) = &mut self.main {
                     m.view.note = false;
                 }

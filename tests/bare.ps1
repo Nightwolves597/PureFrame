@@ -17,7 +17,14 @@ function WaitFor([scriptblock] $cond, [int] $seconds) {
 }
 function LogCount([string] $text) { if (Test-Path $log) { @(Select-String -Path $log -SimpleMatch $text).Count } else { 0 } }
 Add-Type -Namespace Win -Name Desk -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t);'
-function Taskbar { [Win.Desk]::FindWindow('Shell_TrayWnd', [NullString]::Value) -ne [IntPtr]::Zero }
+Add-Type -Namespace Win -Name Proc -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr w);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr w, out uint pid);
+[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(System.IntPtr p);
+[DllImport("ntdll.dll")] public static extern int NtResumeProcess(System.IntPtr p);
+'@
+function Bar { [Win.Desk]::FindWindow('Shell_TrayWnd', [NullString]::Value) }
+function Taskbar { $b = Bar; $b -ne [IntPtr]::Zero -and [Win.Proc]::IsWindowVisible($b) }
 function Services { @(Get-CimInstance Win32_Service -Filter "State='Running'" | ForEach-Object Name) }
 # Services that start only when needed also leave when they're done, so being started counts. The rest must be running.
 function Missing($stopped) {
@@ -106,6 +113,49 @@ try {
     Check "all $($again.Count) services were started again" ((LogCount "Started $($again.Count) Windows services again") -ge 1)
     $missing = Missing $again
     Check "and are running (missing: $($missing -join ' '))" (-not $missing)
+
+    # The taskbar has to come back every time, not most of the time.
+    foreach ($i in 1..3) {
+        $n = LogCount "Everything's back"
+        $game = Start-Process "$work\pffakegame.exe" -PassThru
+        $closed = WaitFor { -not (Taskbar) } 60
+        Start-Sleep 2
+        $game.Kill()
+        $back = WaitFor { (LogCount "Everything's back") -gt $n -and (Taskbar) } 90
+        Check "taskbar closes and comes back, round $i" ($closed -and $back)
+        Start-Sleep 4
+    }
+
+    # An Explorer that takes far longer to close than anyone waits: frozen here, and let go in the middle of the game.
+    $id = 0; [Win.Proc]::GetWindowThreadProcessId((Bar), [ref] $id) | Out-Null
+    $explorer = Get-Process -Id $id
+    [Win.Proc]::NtSuspendProcess($explorer.Handle) | Out-Null
+    $n = LogCount 'RAM in use on the whole PC'
+    $game = Start-Process "$work\pffakegame.exe" -PassThru
+    Check 'boost finishes with a frozen Explorer' (WaitFor { (LogCount 'RAM in use on the whole PC') -gt $n } 90)
+    [Win.Proc]::NtResumeProcess($explorer.Handle) | Out-Null
+    Check 'the slow Explorer closes later' (WaitFor { -not (Taskbar) } 40)
+    $n = LogCount "Everything's back"
+    $game.Kill()
+    Check 'and the taskbar still comes back' (WaitFor { (LogCount "Everything's back") -gt $n -and (Taskbar) } 90)
+    Start-Sleep 5
+    Check 'and stays' (Taskbar)
+
+    # Opened by hand while a game is already running: nothing may close until the next game, or until it's asked to.
+    $pf.Kill(); $pf.WaitForExit(); Start-Sleep 3
+    $game = Start-Process "$work\pffakegame.exe" -PassThru
+    Start-Sleep 2
+    $n = LogCount 'RAM in use on the whole PC'
+    $pf = Start-Process $Exe -PassThru
+    Check 'a game that was already running is noticed' (WaitFor { (LogCount 'was already running when you opened PureFrame') -ge 1 } 40)
+    Start-Sleep 10
+    Check 'and left alone' ((LogCount 'RAM in use on the whole PC') -eq $n -and (Taskbar))
+    $game.Kill(); Start-Sleep 4
+    $game = Start-Process "$work\pffakegame.exe" -PassThru
+    Check 'the next one is boosted' (WaitFor { (LogCount 'RAM in use on the whole PC') -gt $n } 90)
+    $n = LogCount "Everything's back"
+    $game.Kill()
+    Check 'and everything comes back' (WaitFor { (LogCount "Everything's back") -gt $n -and (Taskbar) } 90)
     Check 'no errors in the log' (-not (Select-String -Path $log -Pattern 'Error:|Fatal error|Couldn''t' -Quiet))
 }
 catch { Write-Host "::error::Test script stopped: $_ $($_.ScriptStackTrace)"; throw }

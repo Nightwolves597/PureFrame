@@ -5,6 +5,7 @@ use super::canvas::{rect, Align, Canvas, Font, Rect};
 use super::color::*;
 use super::settings::{Item, ITEMS};
 use crate::core::config::List;
+use crate::core::update::Update;
 use crate::core::{bytes, duration, percent, reserved_ram, size, Action, Category, Config};
 use crate::engine::{Row, Snapshot};
 use crate::win::instance::VERSION;
@@ -46,6 +47,9 @@ pub enum Act {
     Restore,
     SkipReopening,
     AutoStart,
+    AutoBoost,
+    /// Looks for a new version, or installs the one that was found.
+    Update,
     Admin,
     CloseNote,
     Sort(Column),
@@ -92,8 +96,9 @@ pub struct View {
     pub cfg: Config,
     pub auto_start: bool,
     pub elevated: bool,
-    /// Shown once, after automatic start was switched on.
+    /// Asks once whether PureFrame should start with Windows.
     pub note: bool,
+    pub update: Update,
     pub logo: HICON,
     pub log: Vec<String>,
     pub cpu: VecDeque<f32>,
@@ -140,6 +145,7 @@ impl View {
             auto_start,
             elevated,
             note: false,
+            update: Update::Idle,
             logo,
             log: vec![],
             cpu: VecDeque::new(),
@@ -324,6 +330,34 @@ impl View {
         }
 
         let mut y = r.h - 28.0;
+        if let Update::Available(new) = &self.update {
+            let label = format!("Update to {}", new.version);
+            y -= 14.0;
+            let b = rect(16.0, y, r.w - 32.0, 32.0);
+            let hot = self.hot(&Act::Update);
+            c.round(b, 8.0, if hot { 0x5FE2F6 } else { CYAN });
+            c.text(b, &label, Font::Strong, BG, Align::Center);
+            self.ring(c, b, 8.0, &Act::Update);
+            self.spot(c, b, Act::Update, label, Role::Button, false);
+            y -= 4.0;
+        } else {
+            let (label, color) = match &self.update {
+                Update::Checking => ("Checking...".to_string(), MUTED),
+                Update::Latest => ("You have the latest".into(), GREEN),
+                Update::Downloading(p) => (format!("Downloading... {p}%"), MUTED),
+                Update::Ready(_) => ("Restarting...".into(), MUTED),
+                Update::Failed(_) => ("Didn't work. Try again".into(), CYAN),
+                _ => ("Check for updates".into(), CYAN),
+            };
+            let b = rect(20.0, y, r.w - 36.0, 18.0);
+            let idle = !self.update.is_busy();
+            c.text(b, &label, Font::Small, if idle && self.hot(&Act::Update) { TEXT } else { color }, Align::Left);
+            if idle {
+                self.ring(c, b, 3.0, &Act::Update);
+                self.spot(c, b, Act::Update, if self.update == Update::Latest { "Check for updates".into() } else { label }, Role::Button, false);
+            }
+        }
+        y -= 20.0;
         c.text(rect(20.0, y, 160.0, 16.0), &format!("Version {VERSION}"), Font::Small, 0x77819A, Align::Left);
         if !self.elevated {
             y -= 62.0;
@@ -339,6 +373,11 @@ impl View {
         c.text(rect(20.0, y, 120.0, 20.0), "Start with Windows", Font::Small, TEXT, Align::Left);
         self.switch(c, r.w - 54.0, y, self.auto_start, &act);
         self.spot(c, rect(14.0, y - 5.0, r.w - 28.0, 30.0), act, "Start with Windows", Role::Switch, self.auto_start);
+        y -= 32.0;
+        let act = Act::AutoBoost;
+        c.text(rect(20.0, y, 120.0, 20.0), "Boost automatically", Font::Small, TEXT, Align::Left);
+        self.switch(c, r.w - 54.0, y, self.cfg.auto_boost, &act);
+        self.spot(c, rect(14.0, y - 5.0, r.w - 28.0, 30.0), act, "Boost automatically", Role::Switch, self.cfg.auto_boost);
     }
 
     // -------------------------------------------------------------- home
@@ -348,10 +387,10 @@ impl View {
         if self.note {
             let r = rect(page.x, y, page.w, 46.0);
             c.round(r, 10.0, 0x12263A);
-            c.text(rect(r.x + 16.0, y, r.w - 190.0, 46.0),
-                "PureFrame now starts with Windows, hidden in the tray, and boosts every game by itself.", Font::Body, TEXT, Align::Left);
-            let x = self.button(c, r.right() - 6.0, y + 6.0, "OK", Act::CloseNote, false);
-            self.button(c, x - 6.0, y + 6.0, "Turn off", Act::AutoStart, false);
+            c.text(rect(r.x + 16.0, y, r.w - 240.0, 46.0),
+                "Start with Windows, hidden in the tray, so it's there for every game?", Font::Body, TEXT, Align::Left);
+            let x = self.button(c, r.right() - 6.0, y + 6.0, "Yes, start it", Act::AutoStart, true);
+            self.button(c, x - 6.0, y + 6.0, "No", Act::CloseNote, false);
             y += 58.0;
         }
         let Some(s) = self.snap.take() else {
@@ -379,6 +418,7 @@ impl View {
                 (n, format!("{t} so far. {} closed, {} paused. It all comes back when {}.", b.closed, b.paused,
                     if b.manual { "you press Restore" } else { "you quit the game" }), CYAN)
             }
+            _ if !self.cfg.auto_boost => ("Automatic boost is off".into(), "Press Boost now, or Ctrl+Alt+Shift+B in a game.".into(), MUTED),
             _ => ("Ready for your next game".into(),
                 match (closes, pauses) {
                     (0, 0) => "Nothing running that would get in its way.".into(),

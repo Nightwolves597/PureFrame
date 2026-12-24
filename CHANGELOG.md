@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.3.0 (2026-12-24)
+
+**New**
+- **Check for updates**, at the bottom left. It finds the newest version on GitHub, downloads it, checks that it's exactly the published file, replaces itself and restarts. Your settings, shortcuts and automatic start stay as they are. PureFrame only goes online when you press it, or once a day if you turn that on in Settings.
+- **Boost automatically** switch at the bottom left. Off, nothing happens until you press Boost now or the hotkey.
+
+**Changed**
+- **Opening PureFrame just opens it.** It no longer turns on Start with Windows by itself, it asks once. And if a game is already running when you open it, that game is left alone until you press Boost now.
+
+**Fixed**
+- **The taskbar sometimes didn't come back after a game.** If Explorer took longer than 6 seconds to close, PureFrame thought it had stayed open and never brought it back. Now it always checks, tries several ways, keeps trying until the taskbar really works, and remembers it even if your PC restarts.
+- If the taskbar is ever missing, Ctrl+Alt+Shift+B brings it back.
+
 ## 2.2.1 (2026-12-23)
 
 **If you have 2.2.0, please update.**

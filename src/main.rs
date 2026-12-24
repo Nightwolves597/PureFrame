@@ -31,7 +31,7 @@ fn main() {
         return;
     };
     log!("PureFrame {VERSION} started{}.", if *ELEVATED { " as admin" } else { "" });
-    app::run(hidden, show);
+    app::run(hidden, show, !hidden && !waiting);
 }
 
 #[cfg(not(windows))]

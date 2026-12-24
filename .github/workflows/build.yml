@@ -61,6 +61,22 @@ jobs:
           }
           Get-Item PureFrame-*.exe | Format-Table Name, Length
 
+      # Thinks it's an old version, to see it update itself. Never released.
+      - name: Build one for the update test
+        if: github.ref_name == 'dev'
+        shell: pwsh
+        env:
+          PUREFRAME_PRETEND_VERSION: 2.0.0
+        run: |
+          cargo build --release --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item target/x86_64-pc-windows-msvc/release/PureFrame.exe pretend-old.exe
+      - uses: actions/upload-artifact@v4
+        if: github.ref_name == 'dev'
+        with:
+          name: update-test
+          path: pretend-old.exe
+
       - uses: actions/upload-artifact@v4
         with:
           name: PureFrame
@@ -98,6 +114,23 @@ jobs:
           name: smoke
           path: smoke
 
+  # Only on dev, because it downloads the latest release each time and that would inflate its download count.
+  update:
+    needs: build
+    if: github.ref_name == 'dev'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: update-test
+      - name: Update itself from the latest release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./tests/update.ps1 -Exe pretend-old.exe
+
   # The settings that stop most of Windows, on Windows 11 and on Windows Server.
   bare:
     needs: build
@@ -109,14 +142,14 @@ jobs:
           - { os: windows-11-arm, exe: win-x64 }
           - { os: windows-latest, exe: win-x64 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: PureFrame
       - name: Stop everything, then put it back
-        timeout-minutes: 10
+        timeout-minutes: 17
         shell: pwsh
         run: ./tests/bare.ps1 -Exe (Get-Item PureFrame-*-${{ matrix.exe }}.exe).FullName -Out bare
       - uses: actions/upload-artifact@v4

@@ -11,6 +11,7 @@ pub mod startup;
 pub mod system;
 pub mod taskbar;
 pub mod tweaks;
+pub mod update;
 
 use std::ffi::c_void;
 use std::path::PathBuf;

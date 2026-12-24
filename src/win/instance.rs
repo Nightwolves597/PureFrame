@@ -13,7 +13,11 @@ pub const MSG_VERSION: u32 = WM_APP + 10;
 pub const MSG_SHOW: u32 = WM_APP + 11;
 pub const MSG_QUIT: u32 = WM_APP + 12;
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The test on GitHub builds one that says it's old, to see it update itself.
+pub const VERSION: &str = match option_env!("PUREFRAME_PRETEND_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
 
 /// 2.0.1 as one number that compares the right way round.
 pub fn version_number(v: &str) -> u32 {

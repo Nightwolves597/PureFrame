@@ -1,6 +1,6 @@
 [package]
 name = "pureframe"
-version = "2.2.1"
+version = "2.3.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Closes everything your game doesn't need, brings it all back when you're done."

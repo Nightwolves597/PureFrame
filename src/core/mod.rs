@@ -7,6 +7,7 @@ pub mod known;
 pub mod plan;
 pub mod services;
 pub mod session;
+pub mod update;
 #[cfg(test)]
 pub mod testing;
 

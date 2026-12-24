@@ -229,7 +229,7 @@ pub fn remember_user() {
 
 /// The rights of the normal, not-admin user.
 fn shell_user() -> Option<Handle> {
-    desktop_user().or_else(|| REMEMBERED.lock().unwrap().take().map(|u| u.0))
+    desktop_user().or_else(|| copy_token(REMEMBERED.lock().unwrap().as_ref()?.0.0))
 }
 
 /// Taken from the desktop, which always belongs to the normal user.
@@ -241,9 +241,16 @@ fn desktop_user() -> Option<Handle> {
             return None;
         }
         let t = Handle(t);
+        copy_token(t.0)
+    }
+}
+
+/// A copy that programs can be started with.
+fn copy_token(t: HANDLE) -> Option<Handle> {
+    unsafe {
         let access = TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_SESSIONID;
         let mut primary = std::ptr::null_mut();
-        let ok = DuplicateTokenEx(t.0, access, std::ptr::null(), SecurityImpersonation, TokenPrimary, &mut primary) != 0;
+        let ok = DuplicateTokenEx(t, access, std::ptr::null(), SecurityImpersonation, TokenPrimary, &mut primary) != 0;
         ok.then_some(Handle(primary))
     }
 }

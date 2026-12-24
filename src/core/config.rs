@@ -42,6 +42,8 @@ pub struct Config {
     pub config_version: u32,
 
     // ---- finding games
+    /// Off: nothing happens until you press Boost now or the hotkey.
+    pub auto_boost: bool,
     pub auto_detect_games: bool,
     pub use_library_folders: bool,
     pub use_windows_game_list: bool,
@@ -94,8 +96,10 @@ pub struct Config {
     // ---- app behavior
     /// Stay hidden even when you open PureFrame yourself. (Starting with Windows is always hidden.)
     pub start_minimized: bool,
-    /// Automatic start is switched on once, the first time PureFrame opens. After that it's your choice.
+    /// Whether you've been asked about starting with Windows. It stays off until you say yes.
     pub asked_auto_start: bool,
+    /// Ask GitHub once a day whether there's a newer version. Off: only when you press the button.
+    pub check_for_updates: bool,
     pub show_notifications: bool,
     pub show_windows_processes: bool,
 
@@ -111,6 +115,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             config_version: 2,
+            auto_boost: true,
             auto_detect_games: true,
             use_library_folders: true,
             use_windows_game_list: true,
@@ -148,6 +153,7 @@ impl Default for Config {
             efficiency_mode_for_kept_tools: true,
             start_minimized: false,
             asked_auto_start: false,
+            check_for_updates: false,
             show_notifications: true,
             show_windows_processes: false,
             games: vec![],
