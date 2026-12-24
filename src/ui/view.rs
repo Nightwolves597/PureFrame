@@ -47,6 +47,8 @@ pub enum Act {
     Restore,
     SkipReopening,
     AutoStart,
+    /// "Yes" to the question about it. Its own thing, because screen readers can't have two controls that are the same.
+    YesAutoStart,
     AutoBoost,
     /// Looks for a new version, or installs the one that was found.
     Update,
@@ -389,7 +391,7 @@ impl View {
             c.round(r, 10.0, 0x12263A);
             c.text(rect(r.x + 16.0, y, r.w - 240.0, 46.0),
                 "Start with Windows, hidden in the tray, so it's there for every game?", Font::Body, TEXT, Align::Left);
-            let x = self.button(c, r.right() - 6.0, y + 6.0, "Yes, start it", Act::AutoStart, true);
+            let x = self.button(c, r.right() - 6.0, y + 6.0, "Yes, start it", Act::YesAutoStart, true);
             self.button(c, x - 6.0, y + 6.0, "No", Act::CloseNote, false);
             y += 58.0;
         }

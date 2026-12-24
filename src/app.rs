@@ -720,7 +720,7 @@ impl App {
             Act::Boost => self.engine.send(Command::BoostNow),
             Act::Restore => self.engine.send(Command::Restore),
             Act::SkipReopening => self.engine.send(Command::SkipReopening),
-            Act::AutoStart => self.toggle_auto_start(later),
+            Act::AutoStart | Act::YesAutoStart => self.toggle_auto_start(later),
             Act::AutoBoost => self.change(|c| c.auto_boost ^= true),
             Act::Update => self.press_update(later),
             Act::Admin => later.push(Later::RestartAsAdmin),
