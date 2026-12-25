@@ -164,8 +164,9 @@ try {
     Check 'restore finishes' (WaitFor { LogHas "Everything's back" } 90)
     $came = @(Get-Process ($many + 'pffakeapp') -ErrorAction SilentlyContinue | Sort-Object StartTime)
     $gaps = 1..($came.Count - 1) | ForEach-Object { ($came[$_].StartTime - $came[$_ - 1].StartTime).TotalSeconds }
+    Check 'the desktop closed for the game' (LogHas 'Closed the taskbar and desktop')
     Check "all four apps came back ($($came.Count))" ($came.Count -eq 4)
-    Check "one at a time (seconds between: $(($gaps | ForEach-Object { $_.ToString('n1') }) -join ', '))" (($gaps | Measure-Object -Minimum).Minimum -ge 1.4)
+    Check "one at a time (seconds between: $(($gaps | ForEach-Object { $_.ToString('n1') }) -join ', '))" (($gaps | Measure-Object -Minimum).Minimum -ge 2.9)
     Check 'all minimized' (-not ($came | Where-Object { -not [Win.Api]::IsIconic($_.MainWindowHandle) }))
     Stop-Process -Name $many -Force
     Check 'background recording back on' ((Get-ItemProperty $dvr).HistoricalCaptureEnabled -eq 1)

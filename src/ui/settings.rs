@@ -43,7 +43,7 @@ pub static ITEMS: &[Item] = &[
     Toggle("Control centers", "Fans, RGB, audio, mouse and keyboard software. Off: custom fan curves and key bindings may stop.", |c| &mut c.keep_hardware_tools),
 
     Section("When the game closes"),
-    Toggle("Reopen what was closed", "One at a time, so your PC stays smooth. Chrome, Edge, Brave and similar come back with their tabs.", |c| &mut c.reopen_apps_after_game),
+    Toggle("Reopen what was closed", "Windows first, then your apps one at a time. Chrome, Edge, Brave and similar come back with their tabs.", |c| &mut c.reopen_apps_after_game),
     Toggle("Open them minimized", "They wait on the taskbar instead of covering your screen.", |c| &mut c.reopen_minimized),
     Toggle("Also reopen background and tray apps", "Off: they come back the next time you restart or open them.", |c| &mut c.reopen_background_apps),
     Number("Wait before bringing things back", "So a launcher handing over to the real game doesn't end the boost.", "s", 2, 120, 1, |c| &mut c.game_exit_grace_seconds),
@@ -51,7 +51,7 @@ pub static ITEMS: &[Item] = &[
     Section("Windows, while you play"),
     Toggle("Pause Windows services", "Search indexing, telemetry, Windows Update, printing and more. Needs admin.", |c| &mut c.stop_windows_services),
     Toggle("Stop more of Windows", "Windows AI, mail sync, contacts, scanners and other small ones. Wi-Fi, Bluetooth and network are never touched.", |c| &mut c.strip_windows),
-    Toggle("Close the taskbar and desktop too", "Open folders close, and the Windows key and volume keys may stop working until the game ends. Ctrl+Alt+Shift+B brings it all back.", |c| &mut c.close_taskbar),
+    Toggle("Close the taskbar and desktop", "Open folders close, and the Windows key and volume keys may stop working until the game ends. Ctrl+Alt+Shift+B brings it all back.", |c| &mut c.close_taskbar),
     Toggle("Turn off transparency and animations", "Less work for the graphics card.", |c| &mut c.turn_off_visual_effects),
     Toggle("Pause Game Bar's background recording", "It keeps a rolling video on your graphics card. Clips you start yourself still work.", |c| &mut c.pause_game_recording),
     Choice("Power mode", "", &["Leave it", "Best performance"],

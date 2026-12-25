@@ -114,7 +114,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            config_version: 2,
+            config_version: 3,
             auto_boost: true,
             auto_detect_games: true,
             use_library_folders: true,
@@ -146,7 +146,7 @@ impl Default for Config {
             power_mode: PowerMode::BestPerformance,
             stop_windows_services: true,
             strip_windows: true,
-            close_taskbar: false,
+            close_taskbar: true,
             turn_off_visual_effects: true,
             pause_game_recording: true,
             trim_kept_tools_memory: true,
@@ -178,7 +178,11 @@ impl Config {
         if self.config_version < 2 {
             // Version 1 hid the window by default, so opening the app looked like nothing happened.
             self.start_minimized = false;
-            self.config_version = 2;
+        }
+        if self.config_version < 3 {
+            // Off by default before 2.4, and every setting is written to the file, so it would stay off for everyone.
+            self.close_taskbar = true;
+            self.config_version = 3;
         }
         for l in [&mut self.games, &mut self.never_games, &mut self.always_keep, &mut self.always_close, &mut self.always_pause] {
             *l = l.iter().map(|s| Self::exe_name(s)).filter(|s| !s.is_empty()).collect();
@@ -342,6 +346,15 @@ mod tests {
         assert_eq!(Config::load(&path), Config::default());
         assert!(dir.join("config.json.bak").exists());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn closing_the_desktop_turns_on_once_but_your_own_choice_sticks() {
+        assert!(Config::default().close_taskbar);
+        assert!(Config::from_json(r#"{"ConfigVersion":2,"CloseTaskbar":false}"#).unwrap().close_taskbar);
+        let mut c = Config::from_json(r#"{"ConfigVersion":2}"#).unwrap();
+        c.close_taskbar = false;
+        assert!(!Config::from_json(&c.to_json()).unwrap().close_taskbar);
     }
 
     #[test]

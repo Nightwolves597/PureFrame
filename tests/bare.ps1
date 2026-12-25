@@ -87,6 +87,9 @@ try {
     Check 'a program can still be started' ((Start-Process cmd.exe '/c exit 7' -PassThru -Wait).ExitCode -eq 7)
 
     $game.Kill()
+    $ended = Get-Date
+    Check 'the taskbar comes back right away' (WaitFor { Taskbar } 20)
+    Write-Host ("Taskbar back {0:n1} s after the game closed (3 s of that is the wait for the game to be really gone)" -f ((Get-Date) - $ended).TotalSeconds)
     Check 'everything is put back' (WaitFor { (LogCount "Everything's back") -ge 1 } 120)
     Check 'the taskbar is back' (Taskbar)
     Start-Sleep 5

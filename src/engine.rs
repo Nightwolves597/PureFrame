@@ -143,21 +143,20 @@ const VISIBLE: Duration = Duration::from_secs(2);
 const FULL_CHECK: Duration = Duration::from_secs(12);
 
 /// Between two apps coming back: at least this long, then until the PC has calmed down, but never longer than the last.
-const REOPEN_SHORTEST: Duration = Duration::from_millis(1500);
+const REOPEN_SHORTEST: Duration = Duration::from_secs(3);
 const REOPEN_LONGEST: Duration = Duration::from_secs(10);
 const CALM_CPU: f64 = 35.0;
 /// How often it looks while apps are coming back.
 const REOPEN_STEP: Duration = Duration::from_millis(400);
 
-/// What's still to be put back after a game. Opening everything at once makes the PC crawl, so it goes one by one.
+/// Your apps that still have to come back after a game. Windows itself is already back by then. Opening everything at
+/// once makes the PC crawl, so they go one by one.
 struct Returning {
     apps: VecDeque<ClosedApp>,
-    /// Started last: indexing and updates would only slow the apps down.
-    services: Vec<String>,
     total: usize,
     opened: usize,
     resumed: usize,
-    /// The app that's opening now, and since when.
+    /// The app that's opening now, and since when. No name: Windows itself, which gets a moment before the first app.
     now: Option<(String, Instant)>,
     /// Windows already put on the taskbar once. If you open one again, it stays open.
     seen: HashSet<isize>,
@@ -445,7 +444,6 @@ impl Worker {
         if let Some(r) = self.returning.take() {
             self.with(|s| {
                 s.closed = r.apps.into();
-                s.stopped_services = r.services;
             });
         }
         self.since = Instant::now();
@@ -749,15 +747,20 @@ impl Worker {
                 log!("Windows services left running: PureFrame needs admin to pause them");
             }
         }
-        // Not for a boost started by hand: you'd need the taskbar to start your game.
-        let playing = self.session.as_ref().is_some_and(|s| !s.manual);
-        if cfg.close_taskbar && playing {
-            self.with(|s| s.taskbar_closed = true); // saved first, in case something goes wrong right after
-            self.save();
-            let closing = taskbar::close();
-            self.with(|s| s.taskbar_closed = closing);
-            self.save();
+        self.close_taskbar();
+    }
+
+    /// Not for a boost started by hand until a game shows up: you'd need the taskbar to start your game.
+    fn close_taskbar(&mut self) {
+        let playing = self.session.as_ref().is_some_and(|s| !s.manual && !s.taskbar_closed);
+        if !self.cl.cfg.close_taskbar || !playing {
+            return;
         }
+        self.with(|s| s.taskbar_closed = true); // saved first, in case something goes wrong right after
+        self.save();
+        let closing = taskbar::close();
+        self.with(|s| s.taskbar_closed = closing);
+        self.save();
     }
 
     // -------------------------------------------------------------- while the game runs
@@ -785,12 +788,14 @@ impl Worker {
             }
         }
         // A second game, or the real game after a launcher.
+        let mut started_playing = false;
         for g in self.detect(front, now) {
             if roots.contains(&g.key.0) || new.iter().any(|n| n.key() == g.key) {
                 continue;
             }
             if self.with(|s| std::mem::take(&mut s.manual)) == Some(true) {
                 self.with(|s| s.game_name = g.name.clone());
+                started_playing = true;
                 log!("Game detected during a boost you started: {}. Everything comes back when it closes.", g.name);
                 (self.tell)(Event::Boost(Some(g.name.clone())));
             }
@@ -801,6 +806,9 @@ impl Worker {
         self.with(|s| s.games.extend(new));
         if changed {
             self.save();
+        }
+        if started_playing {
+            self.close_taskbar();
         }
 
         let Some(s) = &self.session else { return };
@@ -907,6 +915,23 @@ impl Worker {
         let Some(s) = self.session.take() else { return };
         log!("Restoring: {reason}.");
         let resumed = s.suspended.iter().rev().filter(|r| control::resume(r.key())).count();
+
+        // Windows first, all of it at once: the taskbar and desktop, and next to that every service. Apps are opened with
+        // the desktop's help, so they can only come after it.
+        self.taskbar_owed |= s.taskbar_closed;
+        let began = Instant::now();
+        std::thread::scope(|t| {
+            if !s.stopped_services.is_empty() {
+                t.spawn(|| log!("Started {} again", count(tweaks::start_services(&s.stopped_services), "Windows service")));
+            }
+            if self.taskbar_owed && !self.leaving_windows {
+                self.open_taskbar();
+            }
+        });
+        if s.taskbar_closed && !self.taskbar_owed {
+            log!("The taskbar and desktop are back after {:.1} s", began.elapsed().as_secs_f64());
+        }
+
         for p in &s.priorities {
             control::set_priority((p.pid, p.start_time), p.original_priority_class);
         }
@@ -925,12 +950,6 @@ impl Worker {
             log!("Power mode back to {}", tweaks::power_mode_name(old));
         }
 
-        // Before anything else comes back: apps are opened with its help.
-        self.taskbar_owed |= s.taskbar_closed;
-        if self.taskbar_owed && !self.leaving_windows {
-            self.bring_taskbar_back();
-        }
-
         self.game_gone = None;
         self.enforced.clear();
         (self.tell)(Event::Boost(None));
@@ -940,8 +959,9 @@ impl Worker {
             log!("Bringing {} back, one at a time", count(apps.len(), "app"));
         }
         let total = apps.len();
-        self.returning =
-            Some(Returning { apps, services: s.stopped_services, total, opened: 0, resumed, now: None, seen: HashSet::new(), load: System::default() });
+        // The first app waits until Windows has calmed down too.
+        let now = (total > 0).then(|| (String::new(), Instant::now()));
+        self.returning = Some(Returning { apps, total, opened: 0, resumed, now, seen: HashSet::new(), load: System::default() });
         self.save_returning();
     }
 
@@ -988,20 +1008,23 @@ impl Worker {
     }
 
     /// If it doesn't work, it's tried again every 10 seconds until it does.
-    fn bring_taskbar_back(&mut self) {
+    fn open_taskbar(&mut self) {
         self.taskbar_owed = !taskbar::open();
         self.taskbar_tried = Instant::now();
         if self.taskbar_owed {
             log!("The taskbar isn't back yet, trying again in a moment. You can also press Ctrl+Shift+Esc, choose Run new task and type explorer");
-        } else if self.session.is_none() && self.returning.is_none() {
+        }
+    }
+
+    /// The same when nothing else is left to put back, so there's nothing left to remember either.
+    fn bring_taskbar_back(&mut self) {
+        self.open_taskbar();
+        if !self.taskbar_owed && self.session.is_none() && self.returning.is_none() {
             let _ = std::fs::remove_file(&*SESSION_FILE);
         }
     }
 
     fn finish_returning(&mut self, r: Returning) {
-        if !r.services.is_empty() {
-            log!("Started {} again", count(tweaks::start_services(&r.services), "Windows service"));
-        }
         if self.taskbar_owed {
             let _ = Session { taskbar_closed: true, ..Default::default() }.save(&SESSION_FILE);
         } else {
@@ -1041,7 +1064,7 @@ impl Worker {
     /// If PureFrame dies halfway, the next start carries on from here.
     fn save_returning(&self) {
         if let Some(r) = &self.returning {
-            let s = Session { closed: r.apps.iter().cloned().collect(), stopped_services: r.services.clone(), taskbar_closed: self.taskbar_owed, ..Default::default() };
+            let s = Session { closed: r.apps.iter().cloned().collect(), taskbar_closed: self.taskbar_owed, ..Default::default() };
             if let Err(e) = s.save(&SESSION_FILE) {
                 log!("Couldn't save what to put back later: {e}");
             }

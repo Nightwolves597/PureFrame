@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.0 (2026-12-26)
+
+**Changed**
+- **The taskbar and desktop close while you play.** This used to be off unless you turned it on. It's now on for everyone, including after an update. Open folder windows close with it. To keep them, turn off **Close the taskbar and desktop** in Settings.
+- **Windows comes back first, right away.** When the game ends or you press Restore, the taskbar, desktop and Windows services all start at once. Services used to wait until the last app was open.
+- **Your apps come back more slowly.** The first one waits until Windows has calmed down, and there are at least 3 seconds between two apps.
+- If you press Boost now and then start a game, the taskbar and desktop close once the game is running.
+
 ## 2.3.0 (2026-12-24)
 
 **New**

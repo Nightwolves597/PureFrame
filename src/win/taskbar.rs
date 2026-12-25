@@ -74,10 +74,13 @@ pub fn open() -> bool {
     let leaving = LEAVING.swap(0, Ordering::Relaxed);
     if leaving != 0 && is_open() && pid_of(find("Shell_TrayWnd")) == leaving {
         ended(leaving, Duration::from_secs(10));
+    } else if leaving != 0 && !is_open() {
+        ended(leaving, Duration::from_secs(2)); // a short game: the old one may still be on its way out
     }
     let explorer = format!(r"{}\explorer.exe", std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into()));
     for attempt in 0..4 {
-        if settled(Duration::from_secs(if attempt == 0 { 1 } else { 10 })) {
+        // Nothing there on the first look: start it right away instead of waiting for it.
+        if (attempt > 0 || is_open()) && settled(Duration::from_secs(if attempt == 0 { 1 } else { 10 })) {
             if attempt > 1 {
                 log!("The taskbar is back after {attempt} tries");
             }
