@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.1
+
+**Fixed**
+- **The taskbar could stay away after a game.** If Explorer got stuck halfway through closing, PureFrame kept waiting for it and never started a new one. Now a stuck one is ended and replaced within a few seconds.
+
 ## 2.4.0 (2026-12-26)
 
 **Changed**
