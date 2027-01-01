@@ -144,6 +144,19 @@ try {
     Start-Sleep 5
     Check 'and stays' (Taskbar)
 
+    # One that never finishes closing: frozen and never let go.
+    $id = 0; [Win.Proc]::GetWindowThreadProcessId((Bar), [ref] $id) | Out-Null
+    $stuck = Get-Process -Id $id
+    [Win.Proc]::NtSuspendProcess($stuck.Handle) | Out-Null
+    $n = LogCount 'RAM in use on the whole PC'
+    $game = Start-Process "$work\pffakegame.exe" -PassThru
+    Check 'boost finishes with a stuck Explorer' (WaitFor { (LogCount 'RAM in use on the whole PC') -gt $n } 90)
+    $n = LogCount "Everything's back"
+    $game.Kill()
+    Check 'a new taskbar replaces the stuck one' (WaitFor { (LogCount "Everything's back") -gt $n -and $stuck.HasExited -and (Taskbar) } 90)
+    Start-Sleep 5
+    Check 'and that one stays' (Taskbar)
+
     # Opened by hand while a game is already running: nothing may close until the next game, or until it's asked to.
     $pf.Kill(); $pf.WaitForExit(); Start-Sleep 3
     $game = Start-Process "$work\pffakegame.exe" -PassThru
