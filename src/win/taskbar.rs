@@ -9,7 +9,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{HWND, WAIT_TIMEOUT};
 use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
-use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, IsHungAppWindow, IsWindowVisible, PostMessageW, WM_USER};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    FindWindowW, IsWindowVisible, PostMessageW, SendMessageTimeoutW, SMTO_ABORTIFHUNG, SMTO_BLOCK, WM_NULL, WM_USER,
+};
 
 /// What the taskbar's own hidden "Exit Explorer" command sends. Explorer saves its settings and leaves, and Windows
 /// doesn't start it again like it would after a crash.
@@ -26,10 +28,12 @@ pub fn is_open() -> bool {
     !find("Shell_TrayWnd").is_null()
 }
 
-/// There, on the screen, and answering.
+/// There, on the screen, and answering. Asked directly: Windows' own "is it hung" says no for a frozen Explorer.
 fn works() -> bool {
     let bar = find("Shell_TrayWnd");
-    !bar.is_null() && unsafe { IsWindowVisible(bar) != 0 && IsHungAppWindow(bar) == 0 }
+    let mut r = 0;
+    !bar.is_null()
+        && unsafe { IsWindowVisible(bar) != 0 && SendMessageTimeoutW(bar, WM_NULL, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 1000, &mut r) != 0 }
 }
 
 fn is_copying() -> bool {
