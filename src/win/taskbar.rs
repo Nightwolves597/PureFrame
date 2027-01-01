@@ -72,8 +72,10 @@ pub fn close() -> bool {
 /// a folder. Returns whether it's there.
 pub fn open() -> bool {
     let leaving = LEAVING.swap(0, Ordering::Relaxed);
-    if leaving != 0 && is_open() && pid_of(find("Shell_TrayWnd")) == leaving {
-        ended(leaving, Duration::from_secs(10));
+    // An Explorer that was there before this, but is on its way out or isn't working.
+    let old = if is_open() && (owner() == leaving || !works()) { owner() } else { 0 };
+    if old != 0 && old == leaving {
+        ended(old, Duration::from_secs(5));
     } else if leaving != 0 && !is_open() {
         ended(leaving, Duration::from_secs(2)); // a short game: the old one may still be on its way out
     }
@@ -87,7 +89,12 @@ pub fn open() -> bool {
             return true;
         }
         if is_open() {
-            continue; // it's starting, give it more time
+            // Stuck halfway through closing, it would keep a new one from starting forever. One that nobody asked to
+            // leave gets longer: it may only just have been started.
+            let stuck = old != 0 && owner() == old && (old == leaving || attempt >= 2);
+            if !stuck || !replace(old) {
+                continue; // it's starting, give it more time
+            }
         }
         if attempt >= 2 && !is_copying() {
             end_leftovers();
@@ -96,6 +103,29 @@ pub fn open() -> bool {
         if attempt < 3 { run(&explorer, "") } else { run_as_self(&explorer, "") };
     }
     settled(Duration::from_secs(10))
+}
+
+/// The Explorer the taskbar belongs to.
+fn owner() -> u32 {
+    pid_of(find("Shell_TrayWnd"))
+}
+
+/// Ends an Explorer that's stuck. Returns whether a new one has to be started: Windows sometimes does that by itself,
+/// and a second one would only open a folder.
+fn replace(stuck: u32) -> bool {
+    if is_copying() || !terminate((stuck, 0)) {
+        return false;
+    }
+    log!("The old taskbar was stuck while closing, so it was ended");
+    ended(stuck, Duration::from_secs(2));
+    let end = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < end {
+        if is_open() {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    true
 }
 
 /// Waits until the taskbar works, and still does a moment later.
